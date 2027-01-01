@@ -90,6 +90,7 @@ hook, skill or MCP server with a reason.
 | `jobs/` | Scheduled jobs and the installer that points Task Scheduler at them | 7 |
 | `skills/` | The consolidated skill library, linked (never copied) into each client | 216 |
 | `packages/` | `markdown-agent-memory`, the published memory policy, templates and linter | 1 |
+| `plugins/` | [Cloud harness](docs/cloud-harness.md) | |
 | `docs/` | The documentation, each file under a word ceiling the pre-commit hook enforces | 29 |
 | `labs/` | Research: the Mods sprint record, detached builder, process ledger, token-flow audit. Nothing in `engine/` depends on it | 4 |
 | `examples/` | An installed harness for reference | 1 |

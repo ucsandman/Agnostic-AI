@@ -56,5 +56,8 @@ jobs:
       - name: Harness port regression tests (capture, apply, shim, CLI)
         run: node engine/tests/reg-harness.cjs
 
+      - name: Cloud export regression tests (lock, guard, scope, fixtures)
+        run: node engine/tests/reg-cloud.cjs
+
       - name: Generated docs are current
         run: node engine/docs/targets-doc.cjs --check

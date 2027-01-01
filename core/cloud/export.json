@@ -1,0 +1,99 @@
+{
+  "_note": "Policy for the cloud-ready export (plugins/agnostic-harness). Everything in the export comes from a canonical file named here; engine/cloud/build.cjs renders it. Every edit to canonical text states the exact text it replaces and why, and the build fails when that text moves. Edit this file or the canonical source, never the generated plugin.",
+  "name": "agnostic-harness",
+  "displayName": "Agnostic Harness (cloud-ready)",
+  "version": "0.1.0",
+  "description": "Portable subset of the Agnostic AI harness for sessions that start without local config: boot contract, capability preflight, guarded writes, task checkpoints, task contracts and five named roles. Ships no hooks, MCP servers, permissions or credentials.",
+  "repository": "https://github.com/ucsandman/Agnostic-AI",
+  "marketplace": "agnostic-ai",
+  "limits": { "maxParallel": 3, "maxTotal": 8 },
+  "modelAliases": ["haiku", "sonnet", "opus"],
+  "roles": {
+    "haiku-scout": { "model": "haiku", "tools": "Read, Grep, Glob, Bash", "readonly": true, "use": "Lookups, inventories, git history" },
+    "sonnet-implementer": { "model": "sonnet", "tools": "Read, Edit, Write, Grep, Glob, Bash", "use": "A scoped slice with named files and a check" },
+    "opus-owner": { "model": "opus", "tools": "Read, Edit, Write, Grep, Glob, Bash", "use": "One large or risky task end to end" },
+    "e2e-verifier": { "model": "sonnet", "tools": "Read, Grep, Glob, Bash", "use": "Checks someone else's change, never fixes it" },
+    "security-reviewer": { "model": "opus", "tools": "Read, Grep, Glob, Bash, WebFetch", "readonly": true, "use": "Read-only review of auth, billing, secrets, data" }
+  },
+  "roleEdits": [
+    { "role": "*", "dropLinesMatching": "declick", "why": "declick is an operator-machine CLI that a cloud container does not have" },
+    { "role": "haiku-scout", "find": "~/.claude/.secrets.env or any file matching", "with": "any file matching .secrets.env,", "why": "no local secrets path in a portable file" },
+    { "role": "sonnet-implementer", "find": "~/.claude/.secrets.env or any file matching *.pem / dot_env.txt", "with": "any file matching .secrets.env, .env*, *.pem, *.key or dot_env.txt", "why": "same rule without the local path" },
+    { "role": "sonnet-implementer", "find": "Spawn subagent_type `advisor` with no model; the guard routes it to Opus (never Fable from a Sonnet caller). The built-in server-side advisor is also Opus and may be used for the same purpose.", "with": "Stop and return the decision to the caller with the evidence you have.", "why": "the advisor role relies on a live hook to choose its model" },
+    { "role": "sonnet-implementer", "find": " (see the company model in the user's global CLAUDE.md)", "with": "", "why": "that file is not present in a cloud session" },
+    { "role": "opus-owner", "find": " May delegate lookups to haiku-scout and mid-size slices to sonnet-implementer.", "with": " Does all of its own work; it has no Agent tool.", "why": "no nested delegation in the export" },
+    { "role": "opus-owner", "find": "- Delegate only large, independent sub-tasks: haiku-scout for lookups, sonnet-implementer for a scoped slice. Anything under about ten tool calls you do yourself; a spawn costs about 20k tokens before it starts.\n- Every Agent call names its model explicitly and delegates downward only.\n", "with": "- You do not spawn workers. Work that would need one is either done by you or returned to the caller as a named, scoped gap.\n", "why": "no nested delegation in the export" },
+    { "role": "opus-owner", "find": "- Need a stronger judgment (architecture, a security boundary, two failed fixes)? Spawn subagent_type `advisor` with no model; the guard routes it to Fable. Do not use the built-in server-side advisor: it is Opus, your peer, and shares your blind spots.", "with": "- Need a stronger judgment (architecture, a security boundary, two failed fixes)? Stop and return the decision to the caller with the evidence.", "why": "the advisor role relies on a live hook to choose its model" },
+    { "role": "opus-owner", "find": " — from you or from a worker you delegated to", "with": "", "why": "no nested delegation in the export" }
+  ],
+  "roleNotice": "You have no hooks protecting you here unless the caller says a canary proved them. Stay inside the repository and paths you were given. Make no consequential write (push, merge, deploy, message, settings or external API change); return it to the caller. If a tool call is cut off or ambiguous, report it as unknown.",
+  "rolesExcluded": {
+    "advisor": "Its model is chosen by the capability-graph guard hook, which is not proven live in a cloud session. Without it a Sonnet caller would silently get Fable."
+  },
+  "agreement": {
+    "out": "skills/cloud-boot/references/working-agreement.md",
+    "title": "Working agreement (cloud excerpt)",
+    "sections": [
+      { "from": "core/rules/global-rules.md", "heading": "Non-Negotiables" },
+      { "from": "core/rules/global-rules.md", "heading": "Core Philosophy", "paragraphs": ["**1. Think before coding.**", "**2. Simplicity first.**", "**3. Surgical changes.**", "**4. Push back when warranted.**", "**6. Goal-driven execution.**"] },
+      { "from": "core/rules/global-rules.md", "heading": "How to Work", "bullets": ["Determine current state", "Prove the load-bearing mechanism", "A fix loop never edits test files.", "Verify before claiming done", "Keep a DEVIATIONS log", "One feature per change"] },
+      { "from": "core/rules/modules/secrets-non-negotiable.md", "heading": "Secrets (loaded on demand)", "as": "Secrets" },
+      { "from": "core/rules/modules/delegation-and-model-routing.md", "heading": "Delegation and model routing (loaded on demand)", "as": "Delegation", "bullets": ["Delegation economics:", "Route by task:"] }
+    ],
+    "edits": [
+      { "find": " `rm-guard` denies a recursive delete outside the scratchpad and build/cache dirs until `# RM_OK: <why>` exists.", "with": " No hook is assumed to stop a recursive delete here.", "why": "a local hook is not enforcement in the cloud" },
+      { "find": "no local file paths in public or client-facing material unless I ask", "with": "no local file paths in public or client-facing material unless asked", "why": "neutral voice" },
+      { "find": " Read the installed library's types and docs (Context7) before writing your own;", "with": " Read the installed library's types and docs before writing your own;", "why": "Context7 is a local tool choice" },
+      { "find": " Wire tools to read them: on this machine Bash gets them through `BASH_ENV` (`~/.claude/load-secrets.sh`); the PowerShell tool runs `-NoProfile` and does not.", "with": " Wire tools to read them; in a cloud session use the environment's network secrets, never a pasted value.", "why": "machine-specific wiring" },
+      { "find": " Codex = external executor for heavy implementation, debugging, test fixing, multi-file edits.", "with": "", "why": "needs the local Codex install" }
+    ]
+  },
+  "skills": {
+    "cloud-boot": { "from": "core/cloud/boot.md", "description": "Start here in any fresh, blank or multi-repository cloud session, before other work. Runs the capability preflight, reads each repository's instructions explicitly, and sets what may and may not be done while hooks and permissions are unproven." },
+    "guarded-write": { "from": "core/cloud/guarded-write.md", "description": "Use before any consequential write: push to an unassigned branch, merge, release, deploy, migration, message, payment, settings or secret change, or a write through an MCP tool or external API. Runs the local policy, then DashClaw's guard and approval flow, and fails closed." },
+    "task-checkpoint": { "from": "core/cloud/task-checkpoint.md", "description": "Claim a task, lock its scope, record progress, unknown outcomes, cancellation and evidence. Use for multi-step work, shared repositories, handoffs and resuming after an interruption." },
+    "task-contract": {
+      "from": "tools/task-contract/README.md",
+      "description": "Write and check a TASK_CONTRACT.md: obligations, prohibitions and the runnable check for each. Use when a task needs acceptance criteria before work starts or an independent verdict after it.",
+      "copy": { "tools/task-contract/parse.mjs": "parse.mjs", "tools/task-contract/task-contract.mjs": "task-contract.mjs" },
+      "edits": [
+        { "find": "Canonical schema and a worked example live in the `spec-probe` skill\n(`skills/spec-probe/references/contract-schema.md`), which is also what writes\none. The short version:", "with": "Run the script from this skill's directory. The schema:", "why": "the spec-probe skill is in a separate library that this export does not carry" },
+        { "find": "## Tests\n\n```bash\ncd tools/task-contract && node --test\n```\n\n16 tests. Most of them", "with": "## Tests\n\nThey live in the source repository (`tools/task-contract`). Most of them", "why": "the export does not carry the test file" }
+      ]
+    }
+  },
+  "copy": {
+    "LICENSE": "LICENSE",
+    "engine/cloud/runtime/lock.cjs": "scripts/lock.cjs",
+    "engine/cloud/runtime/preflight.cjs": "scripts/preflight.cjs",
+    "engine/cloud/runtime/guard-check.cjs": "scripts/guard-check.cjs",
+    "engine/cloud/runtime/ledger.cjs": "scripts/ledger.cjs",
+    "engine/hooks/dashclaw-guard.cjs": "guard/engine/hooks/dashclaw-guard.cjs",
+    "engine/hooks/dashclaw-setup.cjs": "guard/engine/hooks/dashclaw-setup.cjs",
+    "engine/hooks/secret-path-guard.cjs": "guard/engine/hooks/secret-path-guard.cjs",
+    "engine/hooks/universal-adapter.cjs": "guard/engine/hooks/universal-adapter.cjs",
+    "core/safety/guards.json": "guard/core/safety/guards.json"
+  },
+  "required": {
+    "_note": "The build refuses to produce an export without these. Dropping the guard or its rule is not a configuration choice.",
+    "files": ["scripts/lock.cjs", "scripts/preflight.cjs", "scripts/guard-check.cjs", "guard/engine/hooks/dashclaw-guard.cjs", "guard/engine/hooks/secret-path-guard.cjs", "guard/core/safety/guards.json", "skills/guarded-write/SKILL.md", "skills/cloud-boot/SKILL.md", "LICENSE"],
+    "phrases": {
+      "skills/cloud-boot/SKILL.md": ["Never work around a guard", "No guard, no auth or no clear answer means you do not do it", "It is not enforcement"],
+      "skills/guarded-write/SKILL.md": ["cannot approve anything by itself", "A reply you typed, a sample, or a test fixture is never an approval"]
+    },
+    "forbiddenPaths": ["hooks/hooks.json", ".mcp.json", ".lsp.json", "settings.json", "monitors/monitors.json"],
+    "forbiddenManifestKeys": ["hooks", "mcpServers", "lspServers", "channels", "experimental", "userConfig", "dependencies"]
+  },
+  "forbiddenText": {
+    "_note": "Local-only references, and sentences that claim a protection the cloud has not proven. Checked in generated markdown and TOML.",
+    "patterns": ["C:[\\\\/]", "declick", "\\bcreds (resolve|mint)\\b", "RM_OK", "GIT_TREE_OK", "~/clawd", "~/\\.claude/", "BASH_ENV", "\\bthe guards? (enforce|routes|blocks|denies)", "\\bguard (enforces|routes)", "(batch|rm|process-kill|capability-graph|agent-model)-guard", "ACTIVE & GOVERNED", "DashClaw Governed\\]"]
+  },
+  "notExported": {
+    "core/rules/global-rules.md (status badge, feedback store, opening move, declick, context engine, memory paths)": "depend on local files and hooks",
+    "core/rules/global-rules.md (voice, output style)": "personal preferences already carried by the claude.ai account",
+    "engine/hooks/* (other guards) and engine/mods": "need a live hook or Mods registration, which no cloud session has been shown to run",
+    "workflows/*": "allow up to 30-40 agents; the export's ceiling is 8",
+    "skills library": "kept in its own repository and not present here",
+    "memory, overlay, settings.json, MCP config": "private and machine-local"
+  }
+}

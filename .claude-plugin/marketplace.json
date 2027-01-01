@@ -1,0 +1,14 @@
+{
+  "name": "agnostic-ai",
+  "description": "Plugins built from the Agnostic AI harness.",
+  "owner": {
+    "name": "Wes Sander"
+  },
+  "plugins": [
+    {
+      "name": "agnostic-harness",
+      "source": "./plugins/agnostic-harness",
+      "description": "Portable subset of the Agnostic AI harness for sessions that start without local config: boot contract, capability preflight, guarded writes, task checkpoints, task contracts and five named roles. Ships no hooks, MCP servers, permissions or credentials."
+    }
+  ]
+}
