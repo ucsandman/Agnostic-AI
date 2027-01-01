@@ -234,7 +234,7 @@ test('environment variables cannot switch the local policy off', () => {
   const env = { DASHCLAW_BASE_URL: 'http://127.0.0.1:1', DASHCLAW_API_KEY: 'x', DASHCLAW_DISABLED: '1', AGNOSTIC_GUARD: 'off' };
   assert.strictEqual(guard(['--command', '-'], 'git push --force', { env }).code, 2);
 });
-test('a missing or emptied policy denies everything (the shared guard alone would approve)', () => {
+test('a missing, emptied or switched-off policy denies everything', () => {
   const file = (p) => path.join(p, 'guard/core/safety/guards.json');
   for (const change of [(p) => fs.unlinkSync(file(p)), (p) => fs.writeFileSync(file(p), '{}'), (p) => fs.writeFileSync(file(p), 'nope'), (p) => edit(file(p), (s) => { const g = JSON.parse(s); g.guards.secretScan.enabled = false; return JSON.stringify(g); })]) {
     const dir = pluginCopy(); change(dir); assert.strictEqual(guard(['--command', '-'], 'git status', { dir }).code, 2);

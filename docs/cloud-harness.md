@@ -80,7 +80,7 @@ Where a capability lives: **L** local only, **P** portable in the export, **A** 
 | `advisor` role | `agents/advisor.md` | L | excluded | Its model is set by a local hook |
 | Task contract | `tools/task-contract` | P | pass | Its own 20 tests; files copied unchanged |
 | Checkpoint ledger | `engine/cloud/runtime/ledger.cjs` | P | pass | `reg-cloud` 7. Cooperative: it cannot stop a tool |
-| Local guard policy, called by hand | `core/safety/guards.json`, `engine/hooks/dashclaw-guard.cjs` | P | pass | `reg-cloud` 5. Known-bad patterns only; it also catches `git -C <dir> push --force` and `rm -r -f`, which the original guard misses |
+| Local guard policy, called by hand | `core/safety/guards.json`, `engine/hooks/dashclaw-guard.cjs` | P | pass | `reg-cloud` 5. Known-bad patterns only |
 | The same guard as a live hook | `engine/hooks/*` | L | **fail** | The canary ran unblocked in this session |
 | Permission rules | `settings.json` | L | absent | No settings file in the session |
 | DashClaw approvals | DashClaw MCP connector | A | partial | Connector answered one read-only call. Guard and approval flow not exercised |

@@ -77,6 +77,78 @@ async function run() {
     });
   }
 
+  // The same hard stops, written so a plain pattern misses them.
+  for (const cmd of [
+    'git -C /srv/app push --force origin main',
+    'git -C "C:/My Repo" push -f',
+    'git -c user.name=x --no-pager push --force-with-lease',
+    'git --git-dir=/r/.git --work-tree /r push --force',
+    'git.exe -C C:\\r push --force',
+    'git -C /r reset --hard HEAD~1',
+    'git -C /r clean -fd',
+    'git push \\\n  --force origin main',
+    'git push `\r\n  --force origin main',
+    'rm -r -f /srv/data',
+    'rm -f -v -R /srv/data',
+    'rm --recursive --force /srv/data',
+    'rm -r /srv/data -f',
+    'rm -v -rf /srv/data',
+    'cd /srv && rm -r -f data',
+    'rm -Recurse -Force C:\\data'
+  ]) {
+    await test(`Risk: ${JSON.stringify(cmd)} is the same hard stop`, () => {
+      const risk = guard.calculateLocalRisk({ command: cmd, targetFile: null });
+      assert(risk >= HARD_BLOCK, `expected >= ${HARD_BLOCK}, got ${risk}`);
+    });
+  }
+  for (const cmd of [
+    'git -C /srv/app push origin main',
+    'git -C /srv/app status',
+    'git -c core.pager=cat log --grep push',
+    'rm -r build',
+    'rm -f build.log',
+    'rm -r build && tar -f x.tar',
+    'rm -r build\ntail -f log',
+    'rm -r -- -f',
+    'git push origin main\nnpm install --force'
+  ]) {
+    await test(`Risk: ${JSON.stringify(cmd)} stays low`, () => {
+      const risk = guard.calculateLocalRisk({ command: cmd, targetFile: null });
+      assert(risk < GUARDS.dashclaw.defaultRiskThreshold, `expected low risk, got ${risk}`);
+    });
+  }
+  await test('Risk: a long run of git options is scored without backtracking', () => {
+    const start = Date.now();
+    guard.calculateLocalRisk({ command: `git ${'-C -C '.repeat(3000)}x`, targetFile: null });
+    guard.calculateLocalRisk({ command: `git ${'-C "-p" --git-dir "'.repeat(2000)}x`, targetFile: null });
+    assert(Date.now() - start < 1000, `took ${Date.now() - start} ms`);
+  });
+
+  // A missing policy must not read as "nothing is forbidden".
+  for (const [name, policy] of [['missing', null], ['unreadable', '{'], ['without hard stops', '{"guards":{}}']]) {
+    await test(`MissingPolicy: ${name} => commands BLOCK even if DashClaw allows, file edits still work`, async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agnostic-nopolicy-'));
+      try {
+        fs.cpSync(path.join(ROOT, 'engine', 'hooks'), path.join(root, 'engine', 'hooks'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'core', 'safety'), { recursive: true });
+        const file = path.join(root, 'core', 'safety', 'guards.json');
+        if (policy !== null) fs.writeFileSync(file, policy);
+        const bare = require(path.join(root, 'engine', 'hooks', 'dashclaw-guard.cjs'));
+        const deps = { getDashClawConfig: () => FAKE_CONFIG, queryDashClawGuard: async () => ({ decision: 'allow' }) };
+        for (const cmd of ['git push --force origin main', 'git status']) {
+          const result = await bare.handleGuard(shellPayload(cmd), deps);
+          assert(denied(result), `expected denial of ${cmd}, got ${JSON.stringify(result)}`);
+          assert(/guards\.json/.test(JSON.stringify(result)), 'the reason must name the policy file');
+        }
+        const edit = await bare.handleGuard({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/repo/core/safety/guards.json', old_string: 'a', new_string: 'b' } }, deps);
+        assert(!denied(edit), `the policy must stay repairable, got ${JSON.stringify(edit)}`);
+        // Repaired: the same process picks it up.
+        fs.writeFileSync(file, JSON.stringify({ guards: GUARDS }));
+        assert(!denied(await bare.handleGuard(shellPayload('git status'), deps)), 'a restored policy must work without a restart');
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+  }
+
   await test('Risk: benign command stays low', () => {
     const risk = guard.calculateLocalRisk({ command: 'git status', targetFile: null });
     assert(risk < GUARDS.dashclaw.defaultRiskThreshold, `expected low risk, got ${risk}`);

@@ -2,7 +2,7 @@
   "_note": "Policy for the cloud-ready export (plugins/agnostic-harness). Everything in the export comes from a canonical file named here; engine/cloud/build.cjs renders it. Every edit to canonical text states the exact text it replaces and why, and the build fails when that text moves. Edit this file or the canonical source, never the generated plugin.",
   "name": "agnostic-harness",
   "displayName": "Agnostic Harness (cloud-ready)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Portable subset of the Agnostic AI harness for sessions that start without local config: boot contract, capability preflight, guarded writes, task checkpoints, task contracts and five named roles. Ships no hooks, MCP servers, permissions or credentials.",
   "repository": "https://github.com/ucsandman/Agnostic-AI",
   "marketplace": "agnostic-ai",
