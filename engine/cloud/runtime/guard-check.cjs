@@ -15,7 +15,7 @@ const path = require('path');
 
 const GUARD_ROOT = path.join(__dirname, '..', 'guard');
 
-/** The shared guard approves when its policy file is gone, so the policy is checked first. */
+/** Stricter than the shared guard: an emptied hard-stop list or a switched-off secret scan also counts as no policy. */
 function policyProblem(root = GUARD_ROOT) {
   try {
     const g = JSON.parse(fs.readFileSync(path.join(root, 'core', 'safety', 'guards.json'), 'utf8')).guards || {};
@@ -25,25 +25,15 @@ function policyProblem(root = GUARD_ROOT) {
   } catch (_) { return 'policy missing or unreadable'; }
 }
 
-/** The same command as a shell would read it: continuations and newlines joined, git's own options dropped,
- *  and split `rm` flags joined. */
-function plainForm(command) {
-  return command.replace(/\\\r?\n/g, ' ').replace(/\s+/g, ' ')
-    .replace(/\bgit((?: (?:-[Cc] \S+|--(?:git-dir|work-tree|namespace)[= ]\S+|--no-pager|-p))+) /g, 'git ')
-    .replace(/\brm((?: -[A-Za-z]+)+) /g, (m, f) => (/r/i.test(f) && /f/.test(f) ? 'rm -rf ' : m));
-}
-
 async function checkCommand(command, root = GUARD_ROOT) {
   const bad = policyProblem(root);
   if (bad) return { result: 'DENIED', reason: bad };
   if (!String(command || '').trim()) return { result: 'DENIED', reason: 'no command given' };
   try {
     const { handleGuard } = require(path.join(root, 'engine', 'hooks', 'dashclaw-guard.cjs'));
-    for (const form of new Set([command, plainForm(command)])) {
-      const r = await handleGuard({ tool_name: 'Bash', tool_input: { command: form } }, { getDashClawConfig: () => ({ enabled: false }) });
-      // The guard quotes the command in its reason; a command can hold a secret, so that is not repeated.
-      if (!r || r.permissionDecision !== 'allow') return { result: 'DENIED', reason: 'matches a hard stop or a secret rule' };
-    }
+    const r = await handleGuard({ tool_name: 'Bash', tool_input: { command } }, { getDashClawConfig: () => ({ enabled: false }) });
+    // The guard quotes the command in its reason; a command can hold a secret, so that is not repeated.
+    if (!r || r.permissionDecision !== 'allow') return { result: 'DENIED', reason: 'matches a hard stop or a secret rule' };
     return { result: 'NO_OBJECTION', reason: 'not an approval; ask DashClaw before a consequential write' };
   } catch (_) { return { result: 'DENIED', reason: 'guard could not run' }; }
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2027-01-01: the DashClaw guard closes two gaps
+
+- `dashclaw-guard` recognizes a hard stop behind git's own options (`git -C <dir> push --force`), split `rm`
+  flags (`rm -r -f`, `rm -Recurse -Force`) and continued lines. All of these were allowed.
+- A missing, unreadable or hard-stop-free `core/safety/guards.json` now denies every command. It approved them,
+  against what the README says. File edits still pass, so the policy can be repaired.
+- The cloud export is 0.1.1 and uses the guard's own matching. Print its setup script again after an update.
+
 ### 2027-01-01: a cloud-ready export of the harness
 
 - `plugins/agnostic-harness`: a generated plugin with the boot contract, capability preflight, guarded

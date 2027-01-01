@@ -8,7 +8,8 @@
  *
  * Falls back to local guard rules (core/safety/guards.json) if DashClaw is not
  * running. That fallback fails CLOSED: an unreachable, timed-out or crashed
- * governance layer never turns a hard-stop command into an approval.
+ * governance layer never turns a hard-stop command into an approval. A missing or
+ * unreadable policy file denies every command; file edits still pass, so it can be repaired.
  */
 
 const fs = require('fs');
@@ -65,12 +66,40 @@ function getDashClawConfig() {
 let guardsCache = null;
 function loadGuards() {
   if (guardsCache) return guardsCache;
+  let guards = {};
   try {
-    guardsCache = JSON.parse(fs.readFileSync(GUARDS_CONFIG, 'utf8')).guards || {};
-  } catch (_) {
-    guardsCache = {};
+    guards = JSON.parse(fs.readFileSync(GUARDS_CONFIG, 'utf8')).guards || {};
+  } catch (_) { /* reported by policyMissing */ }
+  // Only a usable policy is cached, so a repaired one works at once.
+  if (Array.isArray(guards.hardStops?.requireApprovalPatterns)) guardsCache = guards;
+  return guards;
+}
+
+function policyMissing() {
+  return !Array.isArray(loadGuards().hardStops?.requireApprovalPatterns);
+}
+
+// git's own options sit between `git` and its subcommand. Each alternative starts differently, so a long run cannot backtrack.
+const ARG = `(?:"[^"]*"|'[^']*'|[^\\s"'])+`;
+const VALUED = '(?:git-dir|work-tree|namespace|config-env|attr-source|super-prefix)';
+const GIT_OPTIONS = new RegExp(`\\bgit(?:\\.exe)?["']?(?:\\s+(?:-C\\s+${ARG}|-c\\s+${ARG}|--${VALUED}(?:=|\\s+)${ARG}|--(?!${VALUED}\\b)[a-z][a-z-]*(?:=${ARG})?|-[pP](?=\\s)))*(?=\\s)`, 'g');
+
+/** `rm` with a recursive and a force flag, however they are split, as `rm -rf`. */
+function joinRmFlags(segment) {
+  const flags = [];
+  for (const t of segment.split(/\s+/)) {
+    if (t === '--') break;
+    if (t.startsWith('-')) flags.push(t);
   }
-  return guardsCache;
+  const has = (word, letter) => flags.some((t) => word.test(t) || (/^-[a-z]+$/i.test(t) && !/^-(recurse|force|verbose|confirm|whatif)/i.test(t) && letter.test(t)));
+  return has(/^--?recurs/i, /r/i) && has(/^--?force$/i, /f/) ? ` -rf ${segment}` : segment;
+}
+
+/** The command in the plain shape the policy patterns describe: continued lines joined, options out of the way. */
+function plainForm(command) {
+  return command.replace(/[\\`]\r?\n\s*/g, ' ')
+    .replace(GIT_OPTIONS, 'git')
+    .replace(/(?<![\w-])rm(?=\s)([^;&|\n]*)/g, (_, rest) => `rm${joinRmFlags(rest)}`);
 }
 
 // guards.json patterns carry an inline (?i) flag that JS RegExp does not support.
@@ -96,12 +125,17 @@ function riskThresholds() {
 }
 
 function calculateLocalRisk(normalized) {
-  const subject = `${normalized.command || ''} ${normalized.targetFile || ''}`;
+  const command = String(normalized.command || '');
+  const subject = `${command} ${normalized.targetFile || ''}`;
   const guards = loadGuards();
   const { hardBlock, query } = riskThresholds();
 
+  // No policy means nothing is known to be safe, not that nothing is forbidden.
+  if (command && policyMissing()) return hardBlock;
+
   // Hard stops — anything needing explicit human approval, plus blocked process control.
   if (matchesAny(guards.hardStops?.requireApprovalPatterns, subject)) return hardBlock;
+  if (matchesAny(guards.hardStops?.requireApprovalPatterns, plainForm(command))) return hardBlock;
   if (matchesAny(guards.processControl?.blockedCommands, subject)) return hardBlock;
 
   // Secret paths anywhere in the command or target are governance-worthy, not hard stops.
@@ -189,6 +223,13 @@ async function handleGuard(rawPayload, deps = {}) {
   try {
     risk = calculateLocalRisk(normalized);
   } catch (_) {}
+
+  if (normalized.command && policyMissing()) {
+    return formatDenial(
+      normalized.client,
+      '[Safety Guard] core/safety/guards.json is missing, unreadable or has no hard stops, so every command is denied. Restore that file; file edits still work.'
+    );
+  }
 
   if (risk >= query) {
     try {
