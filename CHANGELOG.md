@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2027-01-01: a cloud-ready export of the harness
+
+- `plugins/agnostic-harness`: a generated plugin with the boot contract, capability preflight, guarded
+  writes, task checkpoints, task contracts and five roles, for cloud sessions that start without local
+  config. It ships no hooks, MCP servers, permissions or credentials, reports hooks as unknown until a
+  canary is run, and stays read-only without a lock digest from the operator. Guide and evidence: [docs/cloud-harness.md](docs/cloud-harness.md).
+- `engine/cloud/build.cjs` renders it from the canonical sources named in `core/cloud/export.json` and
+  locks every file. `core/cloud/bootstrap.sh` is the pinned setup script. Tests: `engine/tests/reg-cloud.cjs`.
+
 ### 2026-12-30: Codex hook failures after a Claude import
 
 - The Codex porter recognizes duplicate gate-freeze and RTK registrations

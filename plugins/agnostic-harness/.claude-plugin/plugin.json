@@ -1,0 +1,18 @@
+{
+  "name": "agnostic-harness",
+  "displayName": "Agnostic Harness (cloud-ready)",
+  "version": "0.1.0",
+  "description": "Portable subset of the Agnostic AI harness for sessions that start without local config: boot contract, capability preflight, guarded writes, task checkpoints, task contracts and five named roles. Ships no hooks, MCP servers, permissions or credentials.",
+  "author": {
+    "name": "Wes Sander"
+  },
+  "homepage": "https://github.com/ucsandman/Agnostic-AI",
+  "repository": "https://github.com/ucsandman/Agnostic-AI",
+  "license": "MIT",
+  "keywords": [
+    "cloud",
+    "harness",
+    "guardrails",
+    "codex"
+  ]
+}

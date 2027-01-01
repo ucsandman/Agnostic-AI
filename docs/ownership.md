@@ -25,6 +25,7 @@ One implementation per capability, one writer per generated file, one dependency
 | Operator tools | `tools/<name>/` | pages and caches under the Claude home or gitignored beside the tool | none |
 | Docs | `docs/` (budgeted by `tools/gates/budgets.json`) | `docs/targets.md` by `npm run docs:targets` | `~/.claude/docs/` (machine facts, private notes) |
 | Tests | `engine/tests/`, `engine/hooks/tests/`, `engine/mods/*/tests/`, `tools/*/tests/` | none | none |
+| Cloud export | `core/cloud/` (policy and boot text) + `engine/cloud/` | `plugins/agnostic-harness/` and `.claude-plugin/marketplace.json` by `npm run cloud:build` | none |
 | Examples | `examples/installed-harness/` | none | none |
 
 ## What the doctor checks against this table
