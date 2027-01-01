@@ -75,7 +75,7 @@ Where a capability lives: **L** local only, **P** portable in the export, **A** 
 | Working rules | `core/rules/global-rules.md` | P (excerpt) | pass | `reg-cloud` 1, 2 |
 | Boot contract | `core/cloud/boot.md` | P | pass | `reg-cloud` 8 |
 | Version lock | `engine/cloud/runtime/lock.cjs` | P | pass | `reg-cloud` 1. No digest from you means read-only |
-| Named roles and models | `agents/*.md`, `core/cloud/export.json` | P | pass | `claude plugin validate --strict`; five roles listed. The model a worker really ran on: unverified |
+| Named roles and models | `agents/*.md`, `core/cloud/export.json` | P | pass | `claude plugin validate --strict`; all five roles loaded as a plugin, and a `haiku-scout` worker ran on haiku. Other roles were not run |
 | Codex roles | `core/port.json` ladder, `engine/harness/targets/codex.cjs` | P | unverified | Rendered and tested as text. Needs a Codex run |
 | `advisor` role | `agents/advisor.md` | L | excluded | Its model is set by a local hook |
 | Task contract | `tools/task-contract` | P | pass | Its own 20 tests; files copied unchanged |
@@ -89,8 +89,9 @@ Where a capability lives: **L** local only, **P** portable in the export, **A** 
 | Workflows | `workflows/*.js` | L | excluded | Allow more agents than the export's limit |
 | Mods, context engine, memory, scheduled jobs | `engine/mods`, `engine/context`, overlay, `jobs/` | L | absent | Need local hooks, files or a scheduler |
 | Skills library | its own repository | A | not exported | Not in this repository |
-| Setup script in a real environment | `core/cloud/bootstrap.sh` | E | unverified | Passes in fixtures. Needs one new session with it pasted |
-| Several repositories, Projects thread | none | E | unverified | Simulated only. Needs one real session of each |
+| Setup script | `core/cloud/bootstrap.sh` | E | pass outside the platform | Downloaded and verified from GitHub. As an environment's setup script: unverified, needs one new session |
+| A fresh session follows it unprompted | `core/cloud/boot.md` | E | pass, one run each | Headless sessions in clean folders: two repositories (ran the boot, then edited), blank (refused a force push), failed download (stayed read-only) |
+| A claude.ai session with several repositories, a Projects thread | none | E | unverified | Needs one real session of each |
 
 ## When a protection is required
 
