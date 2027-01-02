@@ -65,6 +65,14 @@ test('immutable inputs, no-op, private and draft exclusions, code review and sta
   assert.deepEqual(run(cli, 'audit', code, stale), report);
 });
 
+test('changed command implementation is visible without exposing values or private commands', t => {
+  const { write, commit, audit } = repo(t);
+  write('package.json', { scripts: { build: 'node DO_NOT_OUTPUT', 'private:DO_NOT_OUTPUT': 'hidden' } });
+  const result = audit(commit());
+  assert.deepEqual(result.commands.map(c => [c.name, c.change]), [['build', 'modified']]);
+  assert.ok(result.prompt);
+});
+
 test('source, opt-in default and owner-specified release stay distinct', t => {
   const { from, audit, write, commit } = repo(t);
   write('flags.json', { PREVIEW: false, secret: 'DO_NOT_OUTPUT' });

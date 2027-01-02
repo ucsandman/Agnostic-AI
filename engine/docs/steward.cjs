@@ -15,6 +15,7 @@ const manifest = 'package.json';
 const readme = 'README.md';
 const matrix = 'docs/targets.md';
 const guide = 'docs/cloud-harness.md';
+const privateScript = /(?:^|[:._-])(?:private|internal|draft|secret|token|password)(?:$|[:._-])/i;
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;
 const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 << 20 });
@@ -40,7 +41,7 @@ function inspect(tree, agnostic, description, flags = [], releaseVersion) {
     findings.push({ file, ref, source, reason, proposal, confidence, line });
   }
   const pkg = json(manifest);
-  const scripts = Object.keys(pkg.scripts || {}).filter(k => identifier.test(k) &&
+  const scripts = Object.keys(pkg.scripts || {}).filter(k => identifier.test(k) && !privateScript.test(k) &&
     typeof pkg.scripts[k] === 'string' && pkg.scripts[k].trim()).sort();
   const version = v => /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(v) ? v : null;
   if (has(manifest)) fact(manifest, { sourceVersion: version(pkg.version), scripts, private: !!pkg.private });
@@ -93,7 +94,7 @@ function inspect(tree, agnostic, description, flags = [], releaseVersion) {
       if (file === readme) {
         for (const m of line.matchAll(/\bnpm (?:run ([\w:.-]+)|((?:test|start))\b)/g)) {
           const cmd = (m[1] || m[2]).replace(/\.$/, '');
-          if (!scripts.includes(cmd) && !(cmd === 'start' && has('server.js')))
+          if (!Object.hasOwn(pkg.scripts || {}, cmd) && !(cmd === 'start' && has('server.js')))
             warn(manifest, 'missing npm script', 'Remove the invocation or replace it with a listed script.');
         }
         for (const m of line.matchAll(/\]\(([^\s#)]+)(?:#[^)]*)?\)/g)) {
@@ -139,12 +140,20 @@ function audit(options, [from, to]) {
   const before = inspect(old, agnostic, undefined, options.flag);
   const after = inspect(head, agnostic, description, options.flag, released && released.json(manifest).version);
   const changes = git('diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', from, to, '--').split('\0').filter(Boolean);
+  // Compare script bodies locally, emitting only public command names.
+  const prior = old.json(manifest).scripts || {};
+  const next = head.json(manifest).scripts || {};
+  const names = result => result.facts.find(f => f.file === manifest)?.scripts || [];
+  const commands = [...new Set([...names(before), ...names(after)])].sort()
+    .filter(name => prior[name] !== next[name])
+    .map(name => ({ name, change: !names(after).includes(name) ? 'removed' :
+      names(before).includes(name) ? 'modified' : 'added', file: manifest, from, to }));
   const classes = new Set();
   for (const path of changes) {
     if (/(^|\/)(?:private|overlay|drafts?|tests?|fixtures?|internal|experimental|__tests__)(\/|\.)|\.(?:test|spec)\./i.test(path)) continue;
     if (agnostic && path === 'packages/markdown-agent-memory/package.json') classes.add('manifest');
     else if (path === manifest) {
-      if (JSON.stringify(before.facts.find(f => f.file === manifest)) !== JSON.stringify(after.facts.find(f => f.file === manifest)))
+      if (commands.length || JSON.stringify(before.facts.find(f => f.file === manifest)) !== JSON.stringify(after.facts.find(f => f.file === manifest)))
         classes.add('manifest');
     } else if (path === 'flags.json' && options.flag?.some(key => old.json(path)[key] !== head.json(path)[key])) {
       classes.add('defaults');
@@ -155,7 +164,7 @@ function audit(options, [from, to]) {
   }
   const material = [...classes].some(c => c !== 'documentation');
   const report = { schema: 1, from, to, classes: [...classes].sort(), material,
-    before: before.facts, ...after, release: null };
+    before: before.facts, priorFindings: before.findings, commands, ...after, release: null };
   if (release) {
     report.release = { ref: release, facts: inspect(released, agnostic, undefined, options.flag).facts, sameCommit: release === to };
   }
@@ -163,11 +172,10 @@ function audit(options, [from, to]) {
     ref: to, confidence: 'review', reason: 'Public surface candidates changed. Inspect the selected diff before making claims.',
     proposal: 'Compare the affected commands and contracts with README.md and the owner-provided description.'
   } : null;
-  if (classes.has('implementation') || classes.has('contract') ||
-      (classes.has('manifest') && JSON.stringify(before.facts.find(f => f.file === manifest)?.scripts) !==
-        JSON.stringify(after.facts.find(f => f.file === manifest)?.scripts)) ||
-      (classes.has('defaults') && after.facts.some(f => f.defaultEnabled &&
-        !before.facts.some(b => b.flag === f.flag && b.defaultEnabled)))) report.prompt = 'Review the public diff at these commits for changed behavior. Propose minimal README and GitHub description edits only where needed, citing file and ref. Separate source from verified release. Exclude drafts, disabled features, private data and unproven enforcement. Return no change if uncertain.';
+  const newlyEnabled = after.facts.some(f => f.defaultEnabled &&
+    !before.facts.some(b => b.flag === f.flag && b.defaultEnabled));
+  if (classes.has('implementation') || classes.has('contract') || commands.length || newlyEnabled)
+    report.prompt = 'Review the public diff at these commits for changed behavior. Propose minimal README and GitHub description edits only where needed, citing file and ref. Separate source from verified release. Exclude drafts, disabled features, private data and unproven enforcement. Return no change if uncertain.';
   return report;
 }
 
