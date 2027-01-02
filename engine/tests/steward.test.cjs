@@ -154,6 +154,21 @@ test('repository identity, default branch and independently supplied tip must ag
   assert.equal(audit(from).status, 2);
 });
 
+test('origin HEAD may be absent but never dangling, indirect or a direct commit', t => {
+  const { from, audit, git } = repo(t);
+  const head = 'refs/remotes/origin/HEAD';
+  git('symbolic-ref', head, 'refs/remotes/origin/other');
+  assert.equal(audit(from).status, 2);
+  git('symbolic-ref', 'refs/remotes/origin/other', 'refs/remotes/origin/main');
+  assert.equal(audit(from).status, 2);
+  git('symbolic-ref', '--delete', head);
+  assert.equal(audit(from).status, 0);
+  git('update-ref', head, from);
+  assert.equal(audit(from).status, 2);
+  git('pack-refs', '--all');
+  assert.equal(audit(from).status, 2);
+});
+
 test('divergent cursor and release are rejected, unchanged tip still reports stale scripts', t => {
   const { from, write, commit, git, compare } = repo(t);
   write('README.md', 'side');

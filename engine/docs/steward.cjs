@@ -47,8 +47,15 @@ function verifyCheckout({ repo, branch, tip }, to) {
   const remote = 'refs/remotes/origin/' + branch;
   git('check-ref-format', remote);
   if (git('show-ref', '--verify', '--hash', remote).trim() !== tip) throw Error();
-  const head = git('for-each-ref', '--format=%(refname) %(symref)', 'refs/remotes/origin/HEAD').trimEnd();
-  if (head && head !== 'refs/remotes/origin/HEAD ' + remote) throw Error();
+  // Enumeration skips dangling symbolic refs. Check the immediate target even when it is missing.
+  const head = 'refs/remotes/origin/HEAD';
+  try {
+    if (git('symbolic-ref', '--quiet', '--no-recurse', head).trimEnd() !== remote) throw Error();
+  } catch (err) {
+    // Status 1 covers both missing and non-symbolic refs. Reject loose and packed direct refs.
+    if (err.status !== 1 || fs.existsSync(git('rev-parse', '--git-path', head).trimEnd()) ||
+        git('for-each-ref', '--format=%(refname)', head)) throw err;
+  }
 }
 
 function snapshot(ref) {
