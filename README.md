@@ -4,27 +4,30 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node 18+](https://img.shields.io/badge/node-18%2B-green.svg)](package.json)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
-[![Clients](https://img.shields.io/badge/clients-20-blue.svg)](docs/targets.md)
+[![Client targets](https://img.shields.io/badge/targets-20-blue.svg)](docs/targets.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-333)](docs/windows-gotchas.md)
 [![Sponsor](https://img.shields.io/badge/GitHub%20Sponsors-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ucsandman)
 
-**One harness. Every client. One repository.**
+**Your AI coding workflow, independent of any one client.**
 
-Agnostic AI is the operating system for an AI coding harness: the guard hooks
-that block secrets and destructive commands, the working agreement (rules), the
-on-demand context modules, subagents, saved workflows, Mods (function-hook
-plugins), operator tools, scheduled jobs and the learning loop that turns
-incidents into rules. It is installed into the client you use (Claude Code) as
-links, and ported from there into every other client on the machine (Codex,
-Gemini CLI, Cursor and sixteen more) in each one's dialect. Your identity,
-private rules, memory and machine config stay in a small private overlay of
-your own.
+Agnostic AI is a Git-backed harness for working rules, safety policies, context
+modules, skills, roles, workflows and a learning loop. Capture from Claude Code
+or Codex, port to each installed client's supported surfaces, detect drift and
+explain what cannot be ported. The registry defines 20 targets; runtime
+capabilities differ (see the [generated target matrix](docs/targets.md)).
 
-It is not a starter kit designed in an afternoon. It grew rule by rule out of
-daily use, and most of it exists because something broke first: every guard
-has an incident behind it, every doc has a word ceiling, every check reports
-the count it processed, and a check that was never seen failing does not count
-as verified.
+The full local harness includes hooks, Mods, context routing, task verification,
+operator tools and scheduled learning. Your identity, private rules, memory and
+machine configuration belong in a separate private overlay.
+
+For fresh cloud sessions, a separate [cloud-ready export](docs/cloud-harness.md)
+provides digest-pinned bootstrap instructions, capability preflight, task
+contracts, checkpoints and five named roles. It does not install live hooks,
+permissions, MCP servers or credentials. Live cloud guard enforcement is not
+proven; required but unverified protections cause read-only or stop.
+
+Built from daily incidents: guards have probes, docs have word budgets,
+and a check is verified only after it has been observed failing.
 
 > This repository is also published as
 > [ucsandman/claude-harness](https://github.com/ucsandman/claude-harness), the
@@ -34,6 +37,7 @@ as verified.
 ## Contents
 
 - [Install](#install)
+- [Cloud sessions](#cloud-sessions)
 - [What is inside](#what-is-inside)
 - [How it fits together](#how-it-fits-together)
 - [Guards](#guards)
@@ -78,23 +82,30 @@ To use it as a template: click **Use this template**, clone, `npm run setup`.
 `core/port.json` chooses the source client, restricts targets, or excludes a
 hook, skill or MCP server with a reason.
 
+## Cloud sessions
+
+See the [cloud harness guide](docs/cloud-harness.md). `npm run cloud:check`
+verifies the generated export and prints the lock digest; generate setup with
+`node engine/cloud/build.cjs --bootstrap`. Real environment setup and live
+enforcement need separate verification.
+
 ## What is inside
 
-| Directory | What it holds | Size |
-|---|---|---|
-| `core/` | The source of truth: `rules/global-rules.md` and its on-demand modules, `templates/targets.json` (the client registry), `safety/guards.json` (the one safety policy), `traits/`, `port.json`, incident `examples/` | 7 modules, 20 clients |
-| `engine/` | The port engine and everything that runs: `harness/` (capture, apply, status), `sync/` (rules compiler, link binder, `CLAUDE.md` assembly), `setup/` (first run, links), `doctor/`, `context/` (the module graph), `hooks/` (the guards, their probes, the client shim), `mods/`, `harvest/` and `distill/` (the learning loop), `ingest/`, `skills/`, `audit/`, `docs/` (generators), `tests/` | 14 subsystems, 39 hooks |
-| `agents/` | Subagent definitions with model, tools and scope | 6 |
-| `workflows/` | Saved Workflow scripts for multi-agent work | 4 |
-| `tools/` | Operator CLIs and pages: measure, search, prove, render | 25 |
-| `jobs/` | Scheduled jobs and the installer that points Task Scheduler at them | 7 |
-| `skills/` | The consolidated skill library, linked (never copied) into each client | 216 |
-| `packages/` | `markdown-agent-memory`, the published memory policy, templates and linter | 1 |
-| `plugins/` | [Cloud harness](docs/cloud-harness.md) | |
-| `docs/` | The documentation, each file under a word ceiling the pre-commit hook enforces | 29 |
-| `labs/` | Research: the Mods sprint record, detached builder, process ledger, token-flow audit. Nothing in `engine/` depends on it | 4 |
-| `examples/` | An installed harness for reference | 1 |
-| `harness/`, `storage/` | Your captured bundle and runtime state, both gitignored | |
+| Directory | What it holds |
+|---|---|
+| `core/` | The source of truth: `rules/global-rules.md` and its on-demand modules, `templates/targets.json` (the client registry), `safety/guards.json` (the one safety policy), `traits/`, `port.json`, incident `examples/` |
+| `engine/` | The port engine and everything that runs: `harness/` (capture, apply, status), `sync/` (rules compiler, link binder, `CLAUDE.md` assembly), `setup/` (first run, links), `doctor/`, `context/` (the module graph), `hooks/` (the guards, their probes, the client shim), `mods/`, `harvest/` and `distill/` (the learning loop), `ingest/`, `skills/`, `audit/`, `docs/` (generators), `tests/` |
+| `agents/` | Subagent definitions with model, tools and scope |
+| `workflows/` | Saved Workflow scripts for multi-agent work |
+| `tools/` | Operator CLIs and pages: measure, search, prove, render |
+| `jobs/` | Scheduled jobs and the installer that points Task Scheduler at them |
+| Skill library (separate repository) | Linked into supported local clients; not bundled in this repository |
+| `packages/` | `markdown-agent-memory`, the published memory policy, templates and linter |
+| `plugins/` | Generated [cloud harness](docs/cloud-harness.md) |
+| `docs/` | The documentation, each file under a word ceiling the pre-commit hook enforces |
+| `labs/` | Research: the Mods sprint record, detached builder, process ledger, token-flow audit. Nothing in `engine/` depends on it |
+| `examples/` | An installed harness for reference |
+| `harness/`, `storage/` | Your captured bundle and runtime state, both gitignored |
 
 ## How it fits together
 
@@ -108,8 +119,8 @@ flowchart LR
   overlay["overlay/ (private)<br/>profile.md, context-graph.json, gates.json"] -. read by sync .-> engine
   engine --> home["~/.claude<br/>hooks, tools, mods, agents, workflows as links<br/>agnostic-rules.md, CLAUDE.md generated"]
   home -- capture --> bundle["harness/ bundle<br/>rules, identity, hooks, skills,<br/>agents, commands, mcp, permissions"]
-  bundle -- apply --> clients["19 other clients<br/>Codex, Gemini, Cursor, Windsurf, Cline, ..."]
-  clients -- one shim --> guards["engine/hooks/<br/>the same guard scripts everywhere"]
+  bundle -- apply --> clients["Other client targets<br/>Codex, Gemini, Cursor, Windsurf, Cline, ..."]
+  clients -- supported hook adapters --> guards["engine/hooks/<br/>shared guard scripts where supported"]
 ```
 
 1. **Capture** reads the client you use into a client-neutral bundle: rules
@@ -124,17 +135,16 @@ flowchart LR
    overwrite is backed up. `--check` exits 1 on drift.
 4. **Every drop is explained** by `npm run explain`, from `core/port.json`.
 
-The three places in full, with the storage layout and the adapter contract:
-[docs/architecture.md](docs/architecture.md).
+[Architecture and adapter contract](docs/architecture.md).
 
 ## Guards
 
-`engine/hooks/` holds 43 hooks (40 Node, 2 Python, 1 PowerShell). They run on
-Claude Code's events (PreToolUse, PostToolUse, UserPromptSubmit, Stop,
-SessionStart, SubagentStart, PreCompact) and, through `engine/hooks/shim.cjs`,
-on every other client that has hooks. One file, `core/safety/guards.json`, is
-the policy every guard reads: secret paths are always blocked, hard-stop
-commands need a human, a missing policy fails closed.
+`engine/hooks/` contains guards for Claude Code's events (PreToolUse,
+PostToolUse, UserPromptSubmit, Stop, SessionStart, SubagentStart, PreCompact)
+and client adapters via `engine/hooks/shim.cjs`. When the hooks are installed
+and active, the shared policy in `core/safety/guards.json` governs secret paths,
+hard stops and missing-policy refusal. The client registry declares where
+runtime surfaces exist; declarative rules alone are not enforcement.
 
 | Group | Hooks | What they do |
 |---|---|---|
@@ -211,13 +221,12 @@ The research record behind them is `labs/claude-mods/`.
 | `tournament` | N angled candidates, a judge panel scoring five criteria, one synthesized spec from the winner plus grafts |
 | `understand` | Parallel readers over named subsystems, one synthesized map answering a question |
 
-Every spawn names its model and every fan-out declares its ceiling; the guards
-enforce it. The contract: `core/rules/modules/delegation-and-model-routing.md`.
+Every spawn names its model and every fan-out declares its ceiling; the
+installed local guards enforce these constraints where supported. The contract: `core/rules/modules/delegation-and-model-routing.md`.
 
 ## Tools
 
-Zero-dependency Node and PowerShell, each in its own directory with a README
-or a header that says what it does.
+Zero-dependency Node and PowerShell; each tool documents its purpose.
 
 | Tool | What it answers |
 |---|---|
@@ -281,8 +290,8 @@ same ladder produced most of the rules in `core/rules/global-rules.md`.
 Codex CLI works as the source too: the same eight components are read back
 from `~/.codex` and written into Claude Code and the rest. The live matrix for
 your machine is `npm run status`; the generated per-client table is
-[docs/targets.md](docs/targets.md): rules written to 20 of 20 clients, hooks
-driven in 5, skills linked in 15, subagents in 4, commands in 6, MCP in 8.
+[docs/targets.md](docs/targets.md) records the generated counts and each
+client's supported surfaces. A configured adapter is not proof of live enforcement.
 
 Supported clients: Claude Code, Codex CLI, Gemini CLI, Antigravity CLI,
 Cursor, Windsurf, GitHub Copilot, Cline, Aider, OpenHands, Goose, Continue,
@@ -293,15 +302,12 @@ generic system prompt for any local or API model. Adding one is one entry in
 ## Health checks
 
 `npm run doctor` answers one question: is the installed harness the one this
-repository describes? Fourteen checks, each printing the count it processed:
+repository describes? It checks links, runtime wiring, generated-file drift,
+private boundaries, context, dependencies, scheduled jobs and other installed
+state; run it for the current checks and their counts.
 
-`links`, `hook-wiring`, `rules-drift`, `claude-md`, `old-refs`,
-`private-boundary`, `linked-leftovers`, `orphan-hooks`, `unexpected-links`,
-`context-graph`, `data-files`, `deps`, `jobs`, `mirror-current`.
-
-The pre-commit hook runs the secrets scan, `wiredark`, the guard freeze and
-the doc gates on every commit. `tools/prove` exists because a check that was
-never observed failing has been run, not verified.
+The pre-commit hook runs the secrets scan, `wiredark`, guard freeze and doc
+gates. `tools/prove` tests that checks actually fail.
 
 ## What is shared, what stays private
 
@@ -323,9 +329,11 @@ a tracked file here carries your account's home path.
 | `npm run setup` | First install: wire the core guards, link the surfaces, assemble `CLAUDE.md`, port, doctor. |
 | `npm run sync` / `npm run sync:check` | Compile the rules for the primary client, bind the links, assemble `CLAUDE.md`. Idempotent. |
 | `npm run port` / `npm run port:check` | Capture the primary client and apply to every other installed client; `check` writes nothing, exit 1 on drift. |
-| `npm run doctor` | Seventeen checks with counts: links, hook wiring, prompt hooks, MCP server scripts, generated drift, second writers, retired references, private paths, data files, orphans, context graph, deps, scheduled jobs, the Claude login's end date, the mirror. |
+| `npm run doctor` | Installed-harness checks and counts. |
 | `npm run status` / `npm run status:open` | Per-client, per-component matrix, in the terminal or as a page. |
 | `npm run explain` | Everything that was not ported, with reasons. |
+| `npm run cloud:check` | Verify generated cloud export and print its lock digest. |
+| `npm run cloud:build` | Regenerate the portable cloud export from canonical sources. |
 | `npm run distill` | Run the promotion ladder over the harvested candidates and write the proposal. |
 | `npm run dashboard` | The command center in a browser. |
 | `node jobs/install.cjs --apply` | Re-point the scheduled jobs (Windows Task Scheduler) at this checkout. |
@@ -343,6 +351,7 @@ Flags: `--from claude|codex`, `--to codex,gemini`, `--check`, `--dry-run`,
 | [docs/architecture.md](docs/architecture.md) | The three places, the dependency direction, capture and apply, storage. |
 | [docs/ownership.md](docs/ownership.md) | The ownership matrix: every capability, its one implementation, its writer, what generates from it. |
 | [docs/private-overlay.md](docs/private-overlay.md) | What the engine reads from your overlay and what stays private. |
+| [docs/cloud-harness.md](docs/cloud-harness.md) | Cloud delivery, preflight, supported roles and verification limits. |
 | [docs/guards.md](docs/guards.md), [docs/hook-latency.md](docs/hook-latency.md) | Every guard hook and its override marker; what each event costs, measured. |
 | [docs/opening-move.md](docs/opening-move.md) | The SessionStart brief and its NEXT ladder, the Stop-time Next ledger, the nightly digest, its repairs and the job contracts. |
 | [docs/context-graph.md](docs/context-graph.md) | Context modules: triggers, edges, budgets, the ledger. |
@@ -361,7 +370,7 @@ Flags: `--from claude|codex`, `--to codex,gemini`, `--check`, `--dry-run`,
 core/       rules/ (global-rules.md + modules/), templates/targets.json (the client registry), safety/guards.json, traits/, port.json, examples/
 engine/     harness/ (capture, apply, status, cli; sources/, targets/)   context/ (the module graph)   sync/   setup/   doctor/
             hooks/ (the guards, lib/, tests/, adapters/, shim.cjs)   mods/ (function-hook plugins)   harvest/  distill/  ingest/  skills/  audit/  docs/  tests/
-agents/     subagent definitions        workflows/   saved Workflow scripts        skills/    the consolidated skill library
+agents/     subagent definitions        workflows/   saved Workflow scripts        plugins/   cloud harness export
 tools/      operator CLIs and pages      jobs/        scheduled jobs + install.cjs   packages/  markdown-agent-memory
 docs/       this documentation           examples/    an installed harness           labs/      research (may depend on engine; never the reverse)
 harness/    your captured bundle (gitignored)    storage/  runtime state, backups, reports (gitignored)
@@ -377,18 +386,17 @@ npm test               # engine suite + sync, hook, wire-protocol, port, capabil
 npm run docs:check     # generated docs are current
 ```
 
-Every test builds a throwaway home directory; nothing in the suite touches
-yours. CI runs on Ubuntu (Node 18 and 22) and Windows (Node 22). Commits pass
-the secrets scan, `wiredark`, the guard freeze and the doc gates locally
-first. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Tests use throwaway homes. CI covers Ubuntu (Node 18 and 22) and Windows
+(Node 22). See [CONTRIBUTING.md](CONTRIBUTING.md) for local commit gates.
 
 ## Security
 
-No secret is read by the harness: guards deny the paths, `envdoctor` reports
-names and presence only, a captured value that looks like a token is replaced
-by `${NAME}`, and the doctor fails on the author's home path or on
-transcript-derived data in the tree. Report a vulnerability privately as
-described in [SECURITY.md](SECURITY.md).
+Active guards deny configured secret paths. `envdoctor` reports names and
+presence only, capture substitutes token-shaped values with `${NAME}`, and
+the doctor checks for private paths and transcript-derived data in the tree.
+Client capabilities differ: verify installed runtime protections before
+relying on enforcement. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
 
 ## Related
 
