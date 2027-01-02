@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Optional bounded cloud checkpoints
+
+- Cloud export 0.2.0 adds offline plans and replayable review receipts to the task ledger.
+  Existing claims keep their original commands. See [bounded tasks](docs/cloud-harness.md#adopting-bounded-tasks).
+
 ### 2027-01-01: the DashClaw guard closes two gaps
 
 - `dashclaw-guard` recognizes a hard stop behind git's own options (`git -C <dir> push --force`), split `rm`
