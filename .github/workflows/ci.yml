@@ -60,4 +60,7 @@ jobs:
         run: node engine/tests/reg-cloud.cjs
 
       - name: Generated docs are current
-        run: node engine/docs/targets-doc.cjs --check
+        run: npm run docs:check
+
+      - name: Documentation Steward fixtures
+        run: npm run test:docs
