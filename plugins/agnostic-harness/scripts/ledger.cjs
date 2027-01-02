@@ -57,6 +57,13 @@ const clean = (text, what) => {
   if (SECRET.test(text)) refuse(`${what} looks like it holds a secret; nothing was written`);
   return String(text).trim();
 };
+const PLACEHOLDER = new Set(['', 'tbd', 'tba', 'todo', 'pending', 'unverified', 'untested', 'not verified', 'not tested', 'not run', 'to be verified', 'n/a', 'na', 'none', 'unknown', 'done', 'ok', 'yes']);
+/** Checks only the form of a proof; nothing here verifies what it says. */
+const proof = (text, what) => {
+  const said = clean(text, what);
+  if (PLACEHOLDER.has(said.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))) refuse(`${what} is a placeholder; name the command and the line that proves it`);
+  return said;
+};
 const present = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
 /** Resolve links in the part of the path that exists, so a link cannot lead out of scope. */
 function real(p) {
@@ -67,6 +74,23 @@ function real(p) {
   return path.join(fs.realpathSync(head), ...tail);
 }
 const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+/** Live, and still able to take writes: a closed bounded task can never be cancelled, so it must not hold its scope. */
+const holds = (t) => LIVE.has(t.status) && !(t.loop && !t.checkpoint.next);
+function refuseOverlap(task) {
+  const roots = (t) => t.scope.map((s) => real(path.resolve(t.repo, s)));
+  const mine = roots(task);
+  for (const file of fs.readdirSync(dir())) {
+    const id = path.basename(file, '.json');
+    if (!file.endsWith('.json') || id === task.id) continue;
+    let clash;
+    let other;
+    try {
+      other = load(id);
+      clash = other && other.owner !== task.owner && holds(other) && roots(other).find((o) => mine.some((m) => inside(m, o) || inside(o, m)));
+    } catch (err) { refuse(`cannot compare scope with ${id}: ${err instanceof Refused || err instanceof InvalidLoop ? err.message : 'unreadable task'}`); }
+    if (clash) refuse(`scope overlaps ${id}, held by ${other.owner}: ${clash}; agree with them or wait until it is done or cancelled`);
+  }
+}
 
 function owned(id, owner) {
   const t = load(id) || refuse('no such task');
@@ -91,7 +115,10 @@ const actions = {
       task.loop = readJson(a.loop);
       Object.assign(task, replay(task));
     }
-    return save(task, true);
+    save(task, true);
+    // Compared after the write, so of two overlapping claims at the same moment at least one sees the other.
+    try { refuseOverlap(task); } catch (err) { fs.unlinkSync(fileOf(id)); throw err; }
+    return task;
   },
   record(id, a) {
     const t = owned(id, a.owner);
@@ -112,7 +139,7 @@ const actions = {
     if (!['in_progress', 'blocked', 'unknown'].includes(a.status)) refuse('--status must be in_progress, blocked or unknown');
     if (t.status === 'unknown' && a.status !== 'unknown') {
       if (!a.readback) refuse(UNKNOWN);
-      t.notes.push({ status: a.status, readback: clean(a.readback, '--readback') });
+      t.notes.push({ status: a.status, readback: proof(a.readback, '--readback') });
     } else t.notes.push({ status: a.status, text: clean(a.text, '--text') });
     t.status = a.status;
     return save(t);
@@ -121,7 +148,7 @@ const actions = {
     const t = owned(id, a.owner);
     if (t.loop) refuse('use record for bounded tasks');
     if (t.status === 'unknown') refuse(UNKNOWN);
-    t.notes.push({ status: 'done', text: clean(a.evidence, '--evidence') });
+    t.notes.push({ status: 'done', text: proof(a.evidence, '--evidence') });
     t.status = 'done';
     return save(t);
   },

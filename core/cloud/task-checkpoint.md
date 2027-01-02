@@ -15,10 +15,12 @@ node "$H/scripts/ledger.cjs" cancel  <id> --owner <name> --text "<where it stopp
 node "$H/scripts/ledger.cjs" show    <id>
 ```
 
-- Claim before you edit. A live claim by another owner is a stop, not something to overwrite.
+- Claim before you edit. A live claim by another owner is a stop, not something to overwrite. A claim
+  whose scope overlaps another owner's live task is refused, whatever its id. Two that land together may both be refused.
 - Run `check` before the first edit of each file. Out of scope exits 2: ask, do not widen the scope.
 - `unknown` is for a tool call that timed out, was cut off or answered ambiguously. A task in `unknown`
   fails `check` and `done` until a note with `--readback` records what the real target shows.
+- Evidence and readbacks such as `tbd`, `pending` or `done` are refused. This checks the form, not the truth.
 - On cancellation, record where it stopped and leave the work as it is. A cancelled task takes no more writes.
 - The ledger is a record, not a lock: it cannot stop a tool call. It is lost with the container, so put
   the same facts in the commit message or the pull request before you finish.
