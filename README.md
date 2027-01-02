@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node 18+](https://img.shields.io/badge/node-18%2B-green.svg)](package.json)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
-[![Client targets](https://img.shields.io/badge/targets-20-blue.svg)](docs/targets.md)
+[![Client targets](https://img.shields.io/badge/targets-matrix-blue.svg)](docs/targets.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-333)](docs/windows-gotchas.md)
 [![Sponsor](https://img.shields.io/badge/GitHub%20Sponsors-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ucsandman)
 
@@ -13,8 +13,7 @@
 Agnostic AI is a Git-backed harness for working rules, safety policies, context
 modules, skills, roles, workflows and a learning loop. Capture from Claude Code
 or Codex, port to each installed client's supported surfaces, detect drift and
-explain what cannot be ported. The registry defines 20 targets; runtime
-capabilities differ (see the [generated target matrix](docs/targets.md)).
+explain what cannot be ported. Runtime capabilities differ by client (see the [generated target matrix](docs/targets.md)).
 
 The full local harness includes hooks, Mods, context routing, task verification,
 operator tools and scheduled learning. Your identity, private rules, memory and
@@ -46,7 +45,7 @@ and a check is verified only after it has been observed failing.
 - [Subagents and workflows](#subagents-and-workflows)
 - [Tools](#tools)
 - [Scheduled jobs and the learning loop](#scheduled-jobs-and-the-learning-loop)
-- [Porting to twenty clients](#porting-to-twenty-clients)
+- [Porting to other clients](#porting-to-other-clients)
 - [Health checks](#health-checks)
 - [Optional Supermemory: reviewed shared recall and isolated projects](docs/supermemory.md)
 - [What is shared, what stays private](#what-is-shared-what-stays-private)
@@ -274,9 +273,9 @@ on evidence (three signals across two sessions, older signals counting half,
 a contradiction demoting); `tools/dashboard` is where a human approves. The
 same ladder produced most of the rules in `core/rules/global-rules.md`.
 
-## Porting to twenty clients
+## Porting to other clients
 
-| Component | From (Claude Code) | To Codex CLI | To Gemini CLI | To Cursor | To 16 others |
+| Component | From (Claude Code) | To Codex CLI | To Gemini CLI | To Cursor | Other clients |
 |---|---|---|---|---|---|
 | Rules (`CLAUDE.md`, imports inlined) | ✓ | `AGENTS.md` | `GEMINI.md` | `rules/*.mdc` | each client's rules file |
 | Identity (`SOUL.md`) | ✓ | inlined | inlined | inlined | inlined or traits file |
@@ -289,15 +288,10 @@ same ladder produced most of the rules in `core/rules/global-rules.md`.
 
 Codex CLI works as the source too: the same eight components are read back
 from `~/.codex` and written into Claude Code and the rest. The live matrix for
-your machine is `npm run status`; the generated per-client table is
-[docs/targets.md](docs/targets.md) records the generated counts and each
-client's supported surfaces. A configured adapter is not proof of live enforcement.
-
-Supported clients: Claude Code, Codex CLI, Gemini CLI, Antigravity CLI,
-Cursor, Windsurf, GitHub Copilot, Cline, Aider, OpenHands, Goose, Continue,
-Zed, OpenCode, Trae, Amazon Q, Sourcegraph Cody, OpenClaw, Hermes, and a
-generic system prompt for any local or API model. Adding one is one entry in
-`core/templates/targets.json` ([engine/harness/README.md](engine/harness/README.md)).
+your machine is `npm run status`. The [generated target matrix](docs/targets.md)
+lists configured clients and their supported surfaces. A hook writer can
+configure a client without proving live interception. See the
+[port engine guide](engine/harness/README.md) to add a client.
 
 ## Health checks
 
@@ -332,6 +326,7 @@ a tracked file here carries your account's home path.
 | `npm run doctor` | Installed-harness checks and counts. |
 | `npm run status` / `npm run status:open` | Per-client, per-component matrix, in the terminal or as a page. |
 | `npm run explain` | Everything that was not ported, with reasons. |
+| [Documentation Steward](docs/documentation-steward.md) | Compare commits and propose evidence-backed README and description changes. |
 | `npm run cloud:check` | Verify generated cloud export and print its lock digest. |
 | `npm run cloud:build` | Regenerate the portable cloud export from canonical sources. |
 | `npm run distill` | Run the promotion ladder over the harvested candidates and write the proposal. |

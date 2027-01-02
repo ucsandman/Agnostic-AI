@@ -17,8 +17,8 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const targets = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'templates', 'targets.json'), 'utf8')).targets;
 const ua = require(path.join(ROOT, 'engine', 'hooks', 'universal-adapter.cjs'));
 
-const KEYS = ['toolInterception', 'toolResultMutation', 'runtimeEvents', 'subagentEvents', 'uiInjection', 'dynamicPermissions', 'contextSignals', 'usageSignals', 'middleware', 'runtimeMemory', 'checkpointing', 'semanticJudgment'];
-const BOOL = KEYS.slice(0, 10);
+const { BOOL, drivesHooks } = require('../docs/targets-doc.cjs');
+const KEYS = [...BOOL, 'checkpointing', 'semanticJudgment'];
 let n = 0;
 function check(name, fn) { n++; try { fn(); console.log(`  ✓ ${name}`); } catch (e) { console.log(`  ✗ ${name}\n    ${e.message}`); process.exitCode = 1; } }
 
@@ -30,6 +30,18 @@ check(`every target (${targets.length}) has a supports block with exactly the 12
     for (const k of BOOL) assert.strictEqual(typeof t.supports[k], 'boolean', `${t.id}.${k}`);
     assert.ok(['none', 'file-level'].includes(t.supports.checkpointing), `${t.id}.checkpointing`);
     assert.ok(Array.isArray(t.supports.semanticJudgment) && t.supports.semanticJudgment.includes('stub'), `${t.id}.semanticJudgment`);
+  }
+});
+check('declared interception needs a hook writer and runtime declarations agree', () => {
+  for (const t of targets) {
+    assert.deepStrictEqual(ua.capabilitiesOf(t.id), t.supports, t.id);
+    if (t.supports.toolInterception) assert.ok(drivesHooks(t), t.id);
+    if (t.hooksConfigFile) {
+      assert.ok(drivesHooks(t), t.id);
+      const adapter = require('../harness/targets/' + t.adapter + '.cjs');
+      assert.strictEqual(typeof adapter.hooks, 'function', t.id);
+      assert.notStrictEqual(adapter.hooks, require('../harness/targets/generic.cjs').hooks, t.id);
+    }
   }
 });
 check('Claude Code declares the Function-Hooks set (result mutation, usage/context signals, middleware, runtime memory)', () => {

@@ -7,7 +7,7 @@
  *
  * Usage:
  *   node engine/docs/targets-doc.cjs          # (re)write docs/targets.md
- *   node engine/docs/targets-doc.cjs --check  # exit 1 if docs/targets.md is stale
+ *   node engine/docs/targets-doc.cjs --check  # exit 1 if Target docs are stale
  */
 const fs = require('fs');
 const path = require('path');
@@ -23,8 +23,28 @@ const HOOK_ADAPTERS = new Set(['codex', 'claude', 'gemini', 'agy', 'cursor']);
 const code = (v) => (v ? `\`${v}\`` : '-');
 const drivesHooks = (t) => Boolean(t.hooksConfigFile && HOOK_ADAPTERS.has(t.adapter));
 
-function render() {
-  const { targets } = JSON.parse(fs.readFileSync(TARGETS_FILE, 'utf8'));
+const BOOL = ['toolInterception', 'toolResultMutation', 'runtimeEvents', 'subagentEvents', 'uiInjection', 'dynamicPermissions', 'contextSignals', 'usageSignals', 'middleware', 'runtimeMemory'];
+const README = path.join(ROOT, 'README.md');
+
+function capabilities(readme, targets) {
+  const start = '<!-- capabilities:start -->';
+  const end = '<!-- capabilities:end -->';
+  if (readme.split(start).length !== 2 || readme.split(end).length !== 2 ||
+      readme.indexOf(end) < readme.indexOf(start)) throw Error('Expected one capabilities marker pair');
+  const rows = targets.map(({ id, supports }) => {
+    const values = BOOL.map(key => supports[key] ? 'yes' : 'no');
+    return '| ' + [id, ...values, supports.checkpointing, supports.semanticJudgment.join(',')].join(' | ') + ' |';
+  });
+  return [
+    readme.slice(0, readme.indexOf(start) + start.length),
+    '| target | tool intercept | result mutation | runtime events | subagent events | UI injection | dynamic permissions | context signals | usage signals | middleware | runtime memory | checkpointing | semantic judgment |',
+    '|' + '---|'.repeat(13),
+    ...rows,
+    readme.slice(readme.indexOf(end)),
+  ].join('\n');
+}
+
+function render(targets = JSON.parse(fs.readFileSync(TARGETS_FILE, 'utf8')).targets) {
 
   const rows = targets.map((t) => [
     `**${t.name}**`,
@@ -72,17 +92,20 @@ function render() {
 }
 
 function main() {
-  const out = render();
+  const { targets } = JSON.parse(fs.readFileSync(TARGETS_FILE, 'utf8'));
+  const out = render(targets);
+  const readme = fs.readFileSync(README, 'utf8');
+  const updated = capabilities(readme, targets);
   if (process.argv.includes('--check')) {
     const current = fs.existsSync(DOC_FILE) ? fs.readFileSync(DOC_FILE, 'utf8') : '';
-    if (current !== out) {
-      console.error('[targets-doc] docs/targets.md is stale. Run: npm run docs:targets');
+    if (current !== out || readme !== updated) {
+      console.error('[targets-doc] Target docs are stale. Run: npm run docs:targets');
       process.exit(1);
     }
-    const { targets } = JSON.parse(fs.readFileSync(TARGETS_FILE, 'utf8'));
     console.log(`[targets-doc] docs/targets.md is current; clients=${targets.length}`);
     return;
   }
+  if (updated !== readme) fs.writeFileSync(README, updated);
   fs.mkdirSync(path.dirname(DOC_FILE), { recursive: true });
   fs.writeFileSync(DOC_FILE, out, 'utf8');
   console.log(`[targets-doc] wrote ${path.relative(ROOT, DOC_FILE)}`);
@@ -90,4 +113,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { render };
+module.exports = { render, capabilities, drivesHooks, BOOL };
