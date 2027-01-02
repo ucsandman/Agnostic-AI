@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -9,12 +10,26 @@ import { inventory, sandboxArchive } from './steward.mjs';
 import { reconcileGit } from './git.mjs';
 
 const now = 10000000;
-const evaluate = batch => inventory({ ...batch, now })[0];
+// Test-only collector. Capture fixture snapshots separately from the batch under test.
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+function fixtureAuthority(batch, live, edit = () => {}) {
+  const rows = structuredClone([...(batch.previous ?? []), ...batch.current]);
+  return { publicKey, lookup({ observed }) {
+    const receipt = rows.find(r => r.observed === observed) ?? { ...live?.state, observed };
+    const statement = { version: 1, receipt, poll: observed < now ? 1 : 2,
+      manifest: [{ path: 'sealed.json', blob: receipt.artifacts[0].blob }],
+      mutation: receipt.archived ? { operation: live.operation, from: 'rev-5', to: receipt.revision } : null };
+    edit(statement);
+    const payload = JSON.stringify(statement);
+    return { payload, signature: sign(null, Buffer.from(payload), privateKey) };
+  } };
+}
+const evaluate = batch => inventory({ ...batch, now }, fixtureAuthority(batch))[0];
 for (const [reason, change] of [
   ['artifact', r => r.artifacts[0].currentBlob = null],
   ['artifact', r => r.artifacts = []],
   ['delivery', r => r.pr.head = r.repo.base],
-  ['delivery', r => r.pr = null],
+  ['delivery', r => { r.pr = null; r.repo.headAncestor = false; }],
   ['delivery', r => r.pr.mergeAncestor = false],
   ['delivery', r => r.pr.merged = false],
   ['ci', r => r.ci.head = r.repo.head],
@@ -67,7 +82,7 @@ test('failed experiment needs a durable report and no change', () => {
   assert.equal(evaluate(b).reason, 'artifact');
 });
 
-function sandbox() {
+function sandbox(edit) {
   const b = example(now);
   const { sessionKey, operation } = evaluate(b);
   const state = structuredClone(b.current[0]);
@@ -85,13 +100,17 @@ function sandbox() {
       assert.ok(saved.get(target.operation).reopen);
       writes.push(target);
       state.archived = true;
+      state.updated = now + 1;
+      state.revision = 'rev-6';
     },
     restore(target) {
       assert.equal(target.session, state.session);
       state.archived = false;
     },
   };
-  return { b, state, adapter, writes, operation, run: () => sandboxArchive(b, sessionKey, adapter, () => now + 1) };
+  const authority = fixtureAuthority(b, { state, operation }, edit);
+  return { b, state, adapter, writes, operation, run: (clock = () => now + 1, mono) =>
+    sandboxArchive(b, sessionKey, adapter, clock, authority, mono) };
 }
 
 test('exact identity, concurrent retry, read-back and recovery', async () => {
@@ -111,7 +130,7 @@ test('changed, cached, protected or already archived fresh read cannot write', a
     { revision:'other' }, { archived:true }, { observed:now }]) {
     const { adapter, run, writes, state } = sandbox();
     adapter.read = () => ({ ...state, observed:now + 1, ...delta });
-    assert.equal((await run()).status, delta.archived ? 'ARCHIVED' : 'BLOCKED');
+    assert.equal((await run()).status, 'BLOCKED');
     assert.equal(writes.length, 0);
   }
 });
@@ -138,7 +157,7 @@ test('Claude manual only and non-sandbox disabled', async () => {
     adapter.sandbox = provider !== 'codex';
     const plan = evaluate(b);
     assert.equal(plan.reason, provider === 'codex' ? 'review' : 'manual');
-    assert.equal((await sandboxArchive(b, plan.sessionKey, adapter, () => now)).reason, 'unsupported');
+    assert.equal((await sandboxArchive(b, plan.sessionKey, adapter, () => now, fixtureAuthority(b))).reason, 'unsupported');
     assert.equal(writes.length, 0);
   }
 });
@@ -152,7 +171,7 @@ test('stdin CLI rejects flags, redacts input and emits a dry run', () => {
     return JSON.parse(proc.stdout);
   };
   const b = example();
-  assert.equal(run(JSON.stringify(b)).rows[0].status, 'CANDIDATE');
+  assert.equal(run(JSON.stringify(b)).rows[0].reason, 'unverified');
   assert.equal(run(JSON.stringify(b), '--archive').error, 'invalid-input');
   b.current[0].secret = 'private';
   assert.equal(run(JSON.stringify(b)).rows[0].status, 'BLOCKED');
@@ -164,18 +183,36 @@ test('real isolated git checkout, integration, dirty file and missing sealed blo
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init','-q');
+  git('remote','add','origin','https://github.com/example/bets.git');
+  const commit = () => git('-c','user.name=Test','-c','user.email=test@example.invalid',
+    'commit','--allow-empty','-qm','base');
+  commit();
+  const base = git('rev-parse','HEAD');
   writeFileSync(join(cwd,'sealed.json'), '{}');
   git('add','sealed.json');
   git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture');
   const tip = git('rev-parse','HEAD');
   git('update-ref','refs/remotes/origin/main', tip);
   const b = example(now), r = b.current[0];
-  Object.assign(r.repo, { base:tip, head:tip, tip });
+  Object.assign(r.repo, { base, head:tip, tip });
   r.pr = null;
   r.task.tip = r.ci.head = tip;
   r.artifacts[0].blob = git('rev-parse','HEAD:sealed.json');
-  const binding = { ...r.repo, cwd, pushedHead:tip };
+  const binding = { ...r.repo, cwd, pushedHead:tip, integrationBranch:"main" };
   const check = () => reconcileGit(r, binding);
+  assert.throws(check, /git evidence/); // A remote ref alone is not an upstream.
+  git('branch','--set-upstream-to=origin/main');
+  assert.throws(() => reconcileGit(r, { ...binding, integrationBranch: 'other' }));
+  git('remote','set-url','origin','https://github.com/other/bets.git');
+  assert.throws(check);
+  git('remote','set-url','origin','https://github.com/example/bets.git');
+  r.pr = { number: 7, head: tip, merged: true, merge: base, mergeAncestor: true };
+  assert.throws(check);
+  git('update-ref','refs/remotes/origin/integration', base);
+  const unrelated = structuredClone(r);
+  unrelated.repo.tip = base;
+  assert.throws(() => reconcileGit(unrelated, { ...binding, tip: base, integrationBranch:'integration' }));
+  r.pr = null;
   b.current = [check()];
   b.previous = [{ ...check(), observed:now - 1800000 }];
   assert.equal(evaluate(b).status, 'CANDIDATE');
@@ -186,13 +223,23 @@ test('real isolated git checkout, integration, dirty file and missing sealed blo
   assert.equal(check().tree.untrackedCount, 1);
 });
 
-test('Scout projection strips text, binds snapshots and preserves retry key across revisions', async () => {
+test('Scout projection rejects unknown fields, binds snapshots and preserves retry key across revisions', async () => {
   const { fromScout } = await import('./bridge.mjs');
   const b = example(now);
   const r = b.current[0];
-  assert.deepEqual(fromScout({ ...r, title: 'private' }, r), r);
+  const { uniqueArtifacts, holds, disposition, repo, tree, pr, ci, task, artifacts, ...thread } = r;
+  thread.blocked = false;
+  const { version, provider, session, turn, revision, observed } = r;
+  const evidence = { version, provider, session, turn, revision, observed,
+    uniqueArtifacts, holds, disposition, repo, tree, pr, ci, task, artifacts };
+  assert.deepEqual(fromScout(thread, evidence), r);
+  assert.throws(() => fromScout({ ...thread, title: 'private' }, evidence));
+  assert.throws(() => fromScout(thread, { ...evidence, blocked: true }));
+  assert.throws(() => fromScout({ ...thread, blocked: null }, evidence));
+  const blocked = fromScout({ ...thread, blocked: true }, evidence);
+  assert.equal(evaluate({ ...b, current: [blocked] }).reason, 'hold');
   for (const k of ['session','turn','revision','observed'])
-    assert.throws(() => fromScout(r, { ...r, [k]: 'other' }));
+    assert.throws(() => fromScout(thread, { ...evidence, [k]: 'other' }));
   const operation = evaluate(b).operation;
   r.revision = b.previous[0].revision = 'new';
   assert.equal(evaluate(b).operation, operation);
@@ -207,6 +254,92 @@ test('provider compare-and-set catches a turn arriving after fresh read', async 
     if (target.turn !== state.turn) throw Error('conflict');
     writes.push(target);
   };
+  assert.equal((await run()).status, 'BLOCKED');
+  assert.deepEqual(writes, []);
+});
+
+test('reservation, read and pre-write clocks must stay within both budgets', async () => {
+  for (const phase of ['reserve','read']) {
+    for (const [wallJump, monoJump] of [[-5000,0],[3600000,0],[0,60000],[0,-1]]) {
+      const { adapter, run, writes } = sandbox();
+      let wall = now + 10000, mono = 100;
+      adapter.read = () => ({ ...example(now).current[0], observed: wall });
+      const invoke = adapter[phase];
+      adapter[phase] = (...args) => {
+        wall += wallJump;
+        mono += monoJump;
+        return invoke(...args);
+      };
+      assert.equal((await run(() => wall, () => mono)).status, 'BLOCKED');
+      assert.equal(writes.length, 0);
+    }
+  }
+  const { adapter, run, writes } = sandbox();
+  let wall = now + 299999;
+  adapter.reserve = () => { wall++; return true; };
+  adapter.read = () => example(wall).current[0];
+  assert.equal((await run(() => wall)).status, 'BLOCKED');
+  assert.equal(writes.length, 0);
+});
+
+test('signed archive confirmation requires the operation and an advancing revision', async () => {
+  for (const change of [
+    s => { s.mutation = null; },
+    s => { s.mutation.operation = 'other'; },
+    s => { s.mutation.from = 'rev-4'; },
+    s => { s.mutation.to = 'rev-7'; },
+    ...['rev-1','rev-5','opaque'].map(revision => s => {
+      s.mutation.to = s.receipt.revision = revision;
+    }),
+  ]) {
+    const { run, adapter, state, writes } = sandbox(s => {
+      if (s.receipt.archived) change(s);
+    });
+    const write = adapter.archiveIfUnchanged;
+    adapter.archiveIfUnchanged = (...args) => {
+      write(...args);
+      const sample = { receipt: state, mutation: {} };
+      change(sample);
+    };
+    assert.equal((await run()).status, 'BLOCKED');
+    assert.equal((await run()).status, 'BLOCKED');
+    assert.equal(writes.length, 1);
+  }
+});
+
+test('unsigned, forged, replayed and incomplete project evidence cannot qualify', () => {
+  const b = example(now);
+  const trusted = fixtureAuthority(b);
+  const check = authority => inventory({ ...b, now }, authority)[0];
+  assert.equal(check().reason, 'unverified');
+  assert.equal(check({ ...trusted, publicKey:generateKeyPairSync('ed25519').publicKey }).reason, 'unverified');
+  assert.equal(check({ ...trusted, lookup: q => ({ ...trusted.lookup(q), signature: Buffer.alloc(64) }) }).reason, 'unverified');
+  for (const manifest of [[], [{ path:'other', blob:'d'.repeat(40) }], undefined])
+    assert.equal(check(fixtureAuthority(b, null, s => { s.manifest = manifest; })).reason, 'unverified');
+  assert.equal(check(fixtureAuthority(b, null, s => { s.poll *= 2; })).reason, 'gap');
+  for (const r of [...b.previous,...b.current]) r.pr.number++;
+  assert.equal(check(trusted).reason, 'unverified');
+  for (const r of [...b.previous,...b.current]) {
+    r.task.required = [];
+    r.artifacts = [];
+  }
+  assert.equal(check().reason, 'artifact');
+});
+
+test('missed observation and false merge must reset eligibility', () => {
+  const later = 100000000;
+  const b = example(later);
+  b.current[0].updated = b.previous[0].updated = 1;
+  b.previous[0].observed = later - 86400000;
+  assert.equal(inventory({ ...b, now:later })[0].reason, 'gap');
+  for (const r of [b.current[0], b.previous[0]]) r.pr.merge = r.repo.base;
+  assert.equal(inventory({ ...b, now:later })[0].reason, 'delivery');
+});
+
+test('fresh read also needs authenticated evidence before mutation', async () => {
+  const { run, writes } = sandbox(s => {
+    if (s.receipt.observed > now) s.manifest = [];
+  });
   assert.equal((await run()).status, 'BLOCKED');
   assert.deepEqual(writes, []);
 });

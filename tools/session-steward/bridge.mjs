@@ -1,17 +1,20 @@
 import { validReceipt } from './steward.mjs';
 
-// Normalized Scout projection only. Bind project evidence to the exact
-// provider snapshot before combining it with the thread metadata.
+const shared = ['version','provider','session','turn','revision','observed'];
+const metadata = [...shared, 'updated','runtime','archived','personal','pinned','unread',
+  'activeTask','workers','decision','blocked'];
+const project = [...shared, 'uniqueArtifacts','holds','disposition','repo','tree','pr','ci','task','artifacts'];
+const exact = (value, keys) => value && Reflect.ownKeys(value).length === keys.length
+  && keys.every(k => Object.hasOwn(value, k));
+
+// Both inputs are normalized projections. Never silently drop a new safety field.
 export function fromScout(thread, evidence) {
-  const { provider, session, turn, revision, updated, observed, runtime,
-    archived, personal, pinned, unread, activeTask, workers, decision } = thread;
-  if (provider !== 'codex' || thread.version !== 1 || evidence.version !== 1 ||
-      !['provider','session','turn','revision','observed'].every(k => thread[k] === evidence[k]))
+  if (!exact(thread, metadata) || !exact(evidence, project) || thread.provider !== 'codex'
+      || typeof thread.blocked !== 'boolean' || !shared.every(k => thread[k] === evidence[k]))
     throw Error('snapshot mismatch');
-  const { uniqueArtifacts, holds, disposition, repo, tree, pr, ci, task, artifacts } = evidence;
-  const row = structuredClone({ version: 1, provider, session, turn, revision, updated, observed,
-    runtime, archived, personal, pinned, unread, activeTask, workers, decision, uniqueArtifacts,
-    holds, disposition, repo, tree, pr, ci, task, artifacts });
+  const { blocked, ...fields } = thread;
+  const row = structuredClone({ ...fields, ...evidence });
   if (!validReceipt(row)) throw Error('invalid snapshot');
+  if (blocked) row.holds.push('provider-blocked');
   return row;
 }
