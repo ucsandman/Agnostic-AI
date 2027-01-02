@@ -3,6 +3,9 @@
 A fresh Claude Code cloud session has none of the harness: `~/.claude` stays on your machine. This page
 covers the portable subset in `plugins/agnostic-harness`, how to deliver it, and what it cannot do.
 
+The [export manifest](../core/cloud/export.json) identifies the source bundle as `0.1.1`.
+The live hook canary ran unblocked (see the verification table below).
+
 **It adds instructions, roles and checks. It adds no enforcement.** It ships no hooks, permission rules,
 MCP servers or credentials.
 
