@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { authenticate } from './evidence.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { severity } from '../gitradar/gitradar.cjs';
 
 const minute = 60000;
@@ -44,7 +46,7 @@ function fingerprint({ observed, ...state }) { return hash(canonical(state)); }
 function key(r) { return hash([r.provider, r.session]); }
 function identifiable(r) { return token(r?.provider) && token(r?.session); }
 
-// All repository fields describe the same observation. A squash requires
+// All repository fields describe the same observation. Conservatively require
 // evidence for both the exact submitted head and the integrated merge.
 function stop(r) {
   if (r.updated > r.observed) return 'clock';
@@ -60,16 +62,16 @@ function stop(r) {
   if (!repo.baseAncestor) return 'base';
   if (r.disposition === 'failed-experiment') {
     if (pr || repo.head !== repo.base || !repo.headAncestor) return 'experiment';
-  } else if (pr ? !pr.merged || pr.head !== repo.head || !pr.mergeAncestor : !repo.headAncestor) {
+  } else if (repo.base === repo.head || !repo.headAncestor || (pr && (!pr.merged
+      || pr.head !== repo.head || pr.merge === repo.base || !pr.mergeAncestor))) {
     return 'delivery';
   }
   if (ci.head !== repo.tip || ci.status !== 'success') return 'ci';
   if (task.tip !== repo.tip || !task.accepted || task.verdict !== 'pass'
       || !task.ran || task.ran !== task.test_tier) return 'acceptance';
   const paths = new Set(artifacts.map(a => a.path));
-  if (paths.size !== artifacts.length || artifacts.some(a => a.blob !== a.currentBlob)
-      || task.required.some(p => !paths.has(p))
-      || (r.disposition === 'failed-experiment' && !task.required.length)) return 'artifact';
+  if (!task.required.length || paths.size !== artifacts.length || artifacts.some(a => a.blob !== a.currentBlob)
+      || task.required.some(p => !paths.has(p))) return 'artifact';
 }
 
 const statuses = { archived: 'ARCHIVED', active: 'ACTIVE', waiting: 'WAITING', settling: 'WAITING' };
@@ -77,7 +79,9 @@ function result(reason, sessionKey = null) {
   return { sessionKey, status: statuses[reason] ?? 'BLOCKED', reason };
 }
 
-export function inventory({ previous = [], current, now }) {
+export function inventory(batch, authority) {
+  if (Object.keys(batch).some(k => !['previous','current','now'].includes(k))) throw Error('inventory');
+  const { previous = [], current, now } = batch;
   if (!positive(now) || !Array.isArray(previous) || !Array.isArray(current)) throw Error('inventory');
   const groups = new Map();
   for (const [index, rows] of [previous, current].entries()) {
@@ -97,10 +101,15 @@ export function inventory({ previous = [], current, now }) {
     if (!receipt(r) || (p && !receipt(p))) return block('invalid-receipt');
     if (now < r.observed || now - r.observed > 5 * minute) return block('stale');
     const reason = stop(r);
-    if (reason) return block(reason);
+    if (reason && reason !== 'archived') return block(reason);
+    if (reason === 'archived') return block(authenticate(r, authority) ? reason : 'unverified');
     if (p && p.observed >= r.observed) return block('clock');
     if (!p || stop(p) || fingerprint(p) !== fingerprint(r)
         || r.observed - p.observed < 30 * minute) return block('settling');
+    if (r.observed - p.observed > 35 * minute) return block('gap');
+    const before = authenticate(p, authority), after = authenticate(r, authority);
+    if (!before || !after) return block('unverified');
+    if (after.poll !== before.poll + 1) return block('gap');
     return { sessionKey: k, status: 'CANDIDATE', reason: r.provider === 'codex' ? 'review' : 'manual',
       disposition: r.disposition, operation: hash([k, r.turn]) };
   });
@@ -108,12 +117,23 @@ export function inventory({ previous = [], current, now }) {
 
 // Sandbox only. The adapter owns durable atomic reservation, conditional
 // mutation and recovery. Never retry an uncertain write, even after restart.
-export async function sandboxArchive(batch, sessionKey, adapter, clock = Date.now) {
-  if (typeof sessionKey !== "string" || !/^[a-f0-9]{64}$/.test(sessionKey)) return result("invalid-identity");
+export async function sandboxArchive(batch, sessionKey, adapter, clock = Date.now, authority, monotonic = () => performance.now()) {
+  if (typeof sessionKey !== 'string' || !/^[a-f0-9]{64}$/.test(sessionKey)) return result('invalid-identity');
   const blocked = reason => result(reason, sessionKey);
   try {
+    const started = clock(), origin = monotonic();
+    let wall = started, elapsed = origin;
+    const tick = () => {
+      const next = clock(), sample = monotonic();
+      if (!positive(started) || !positive(next) || !Number.isFinite(origin) || !Number.isFinite(sample)
+          || next < wall || sample < elapsed || next - started >= minute || sample - origin >= minute)
+        throw Error('expired');
+      wall = next;
+      elapsed = sample;
+      return wall;
+    };
     const snapshot = structuredClone(batch);
-    const plan = inventory({ ...snapshot, now: clock() }).find(x => x.sessionKey === sessionKey);
+    const plan = inventory({ ...snapshot, now: started }, authority).find(x => x.sessionKey === sessionKey);
     if (!plan || plan.status !== 'CANDIDATE') return plan ?? result('missing');
     if (plan.reason !== 'review' || adapter.sandbox !== true || typeof adapter.restore !== 'function')
       return blocked('unsupported');
@@ -122,24 +142,45 @@ export async function sandboxArchive(batch, sessionKey, adapter, clock = Date.no
     const target = Object.freeze({ provider, session, turn, revision, operation: plan.operation });
     const checkpoint = { ...target, repo, disposition, artifacts, taskId: r.task.id,
       reopen: 'Restore this exact provider session, verify the turn, then inspect the recorded tip.' };
+    const deadline = Math.min(started + minute, r.observed + 5 * minute);
+    const check = () => {
+      const time = tick();
+      if (time >= deadline || elapsed - origin >= deadline - started) throw Error('expired');
+      return time;
+    };
     const read = async () => {
-      const start = clock();
+      const start = check();
       const fresh = structuredClone(await adapter.read(target));
-      const end = clock();
+      const end = check();
       if (!receipt(fresh) || fresh.observed < start || end < fresh.observed || end - start > minute
           || fresh.observed <= r.observed || key(fresh) !== sessionKey || fresh.turn !== turn)
         throw Error('read');
-      return fresh;
+      const proof = authenticate(fresh, authority);
+      if (!proof) throw Error('unverified');
+      check();
+      return { fresh, mutation: proof.mutation };
     };
-    const confirmed = fresh => fresh.updated <= fresh.observed && fresh.archived && fresh.updated >= r.updated
-      && fingerprint({ ...fresh, archived: false, revision, updated: r.updated }) === fingerprint(r);
-    if (await adapter.reserve(structuredClone(checkpoint)) !== true)
-      return confirmed(await read()) ? blocked('archived') : blocked('reserved');
-    const fresh = await read();
-    if (confirmed(fresh)) return blocked('archived');
-    if (stop(fresh) || fingerprint(fresh) !== fingerprint(r)) return blocked('changed');
-    await adapter.archiveIfUnchanged(target, fingerprint(fresh));
-    return confirmed(await read()) ? blocked('archived') : blocked('uncertain');
+    const confirmed = ({ fresh, mutation }) => {
+      const counter = value => /^rev-(0|[1-9][0-9]*)$/.test(value) ? BigInt(value.slice(4)) : -1n;
+      return fresh.archived && fresh.updated <= fresh.observed && fresh.updated > r.updated
+        && counter(revision) >= 0n && counter(fresh.revision) > counter(revision)
+        && isDeepStrictEqual(mutation, { operation: target.operation, from: revision, to: fresh.revision })
+        && fingerprint({ ...fresh, archived: false, revision, updated: r.updated }) === fingerprint(r);
+    };
+    check();
+    const reserved = await adapter.reserve(structuredClone(checkpoint));
+    check();
+    const initial = await read();
+    if (reserved !== true) return confirmed(initial) ? blocked('archived') : blocked('reserved');
+    const { fresh } = initial;
+    if (stop(fresh) || fingerprint(fresh) !== fingerprint(r) || !/^rev-(0|[1-9][0-9]*)$/.test(revision))
+      return blocked('changed');
+    const digest = fingerprint(fresh);
+    check();
+    await adapter.archiveIfUnchanged(target, digest, deadline);
+    check();
+    const final = await read();
+    return confirmed(final) ? blocked('archived') : blocked('uncertain');
   } catch {
     return blocked('uncertain');
   }

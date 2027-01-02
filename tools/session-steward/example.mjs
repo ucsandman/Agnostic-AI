@@ -9,7 +9,7 @@ export function example(now = Date.now()) {
     personal: false, pinned: false, unread: false, activeTask: false, workers: false,
     decision: false, uniqueArtifacts: false, holds: [], disposition: 'shipped',
     repo: { owner: 'example', name: 'bets', path: 'projects/bets', base, head, tip,
-      baseAncestor: true, headAncestor: false },
+      baseAncestor: true, headAncestor: true },
     tree: { error: false, noUpstream: false, unpushedCount: 0, goneCount: 0,
       dirtyCount: 0, untrackedCount: 0 },
     pr: { number: 7, head, merged: true, merge: tip, mergeAncestor: true },

@@ -64,3 +64,6 @@ jobs:
 
       - name: Documentation Steward fixtures
         run: npm run test:docs
+
+      - name: Session Steward fixtures
+        run: npm run test:session-steward
