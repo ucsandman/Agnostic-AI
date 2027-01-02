@@ -286,6 +286,82 @@ test('nesting switched off is reported as absent, with the do-it-yourself fallba
 });
 
 console.log('7. Scope, cancellation and ambiguous outcomes');
+function bounded(overrides = {}) {
+  const { ok, no, dir, env } = ledger();
+  const file = path.join(dir, 'fixture.json');
+  const json = value => { fs.writeFileSync(file, JSON.stringify(value)); return file; };
+  const contract = { version: 1, goal: 'sum two observations', base: 'a'.repeat(40), input: sha([3, 6]),
+    verifier: 'peer', effects: 'offline-only', checks: ['node sum.test.cjs'],
+    maxAttempts: 2, maxSeconds: 10, maxUnits: 5, unit: 'operations', ...overrides };
+  const claim = ['claim', 'sum', '--owner', 'me', '--repo', dir, '--scope', 'src', '--loop', json(contract)];
+  const write = receipt => ['record', 'sum', '--owner', 'me', '--receipt', json(receipt)];
+  const show = () => ok('show', 'sum');
+  function receipt(sum, decision = 'accept') {
+    const { binding, next: attempt } = show().checkpoint;
+    // Same-process synthetic reviewer independently checks the original inputs.
+    const exits = [sum === 3 + 6 ? 0 : 1];
+    const candidate = sha(sum), evidence = sha({ sum, exits });
+    const digest = sha([binding, attempt, 'offline-only', 2, 1, candidate, exits, evidence, decision]);
+    return { binding, attempt, effect: 'offline-only', seconds: 2, units: 1, candidate, exits, evidence,
+      review: { by: 'peer', digest, decision } };
+  }
+  return { ok, no, claim, write, receipt, show, env };
+}
+function sha(value) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+test('bounded task resumes after failed objective despite approval and refuses stale or changed evidence', () => {
+  const { ok, no, claim, write, receipt, show, env } = bounded();
+  ok(...claim);
+  no(/already hold/, ...claim);
+  const first = receipt(7);
+  assert.strictEqual(ok(...write(first)).checkpoint.reason, 'retry');
+  no(/duplicate or stale/, ...write(first));
+  const second = receipt(9);
+  assert.strictEqual(second.attempt, 2);
+  for (const patch of [{ candidate: sha(8) }, { evidence: sha('changed') }, { review: first.review },
+    { review: { ...second.review, by: 'me' } }]) no(/verifier or evidence/, ...write({ ...second, ...patch }));
+  for (const action of ['done', 'cancel', 'note']) no(/use record/, action, 'sum', '--owner', 'me', '--evidence', 'green');
+  ok(...write(second));
+  const saved = show();
+  assert.strictEqual(saved.status, 'done');
+  assert.deepStrictEqual([saved.checkpoint.reason, saved.checkpoint.next, saved.checkpoint.seconds], ['accepted', null, 4]);
+  no(/closed/, ...write(second));
+  saved.notes[1].review.decision = 'reject';
+  fs.writeFileSync(path.join(env.AGNOSTIC_TASK_DIR, 'sum.json'), JSON.stringify(saved));
+  no(/verifier or evidence/, 'show', 'sum');
+});
+test('bounded claims reject self-review, missing checks, floating base and invalid caps', () => {
+  for (const patch of [{ verifier: 'me' }, { checks: [] }, { base: 'master' }, { maxUnits: 0 }]) {
+    const { no, claim } = bounded(patch);
+    no(/distinct|invalid/, ...claim);
+  }
+});
+test('verifier veto and each exhausted budget stop further work', () => {
+  for (const cap of [{ maxAttempts: 1 }, { maxSeconds: 2 }, { maxUnits: 1 }]) {
+    const { ok, no, claim, write, receipt } = bounded(cap);
+    ok(...claim);
+    const r = receipt(9, 'reject');
+    assert.strictEqual(ok(...write(r)).checkpoint.reason, 'exhausted');
+    no(/closed/, ...write(r));
+    no(/closed/, 'check', 'sum', '--owner', 'me', '--path', 'src/a.js');
+  }
+});
+test('overruns persist as exhausted even on an accepted result', () => {
+  const { ok, claim, write, receipt } = bounded({ maxSeconds: 1 });
+  ok(...claim);
+  assert.strictEqual(ok(...write(receipt(9))).checkpoint.reason, 'exhausted');
+});
+test('unknown effects cannot be cleared by a generic readback or retried', () => {
+  const { ok, no, claim, write, receipt, show } = bounded();
+  ok(...claim);
+  const r = receipt(9);
+  ok(...write({ binding: r.binding, attempt: 1, effect: 'unknown', detail: 'interrupted' }));
+  no(/closed/, 'note', 'sum', '--owner', 'me', '--status', 'in_progress', '--readback', 'ok');
+  no(/closed/, ...write(r));
+  assert.strictEqual(show().status, 'unknown');
+});
+
 function ledger() {
   const env = { AGNOSTIC_TASK_DIR: tmp('tasks') }; const dir = repo(tmp('repo'), { 'src/a.js': '', 'other/b.js': '' });
   const run = (...args) => cli(path.join(ROOT, PLUGIN_DIR), 'ledger.cjs', args, { env });

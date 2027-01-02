@@ -3,7 +3,7 @@
 A fresh Claude Code cloud session has none of the harness: `~/.claude` stays on your machine. This page
 covers the portable subset in `plugins/agnostic-harness`, how to deliver it, and what it cannot do.
 
-The [export manifest](../core/cloud/export.json) identifies the source bundle as `0.1.1`.
+The [export manifest](../core/cloud/export.json) identifies the source bundle as `0.2.0`.
 The live hook canary ran unblocked (see the verification table below).
 
 **It adds instructions, roles and checks. It adds no enforcement.** It ships no hooks, permission rules,
@@ -116,3 +116,22 @@ Nothing local changes: `npm run setup`, `sync` and `port` do not read `plugins/`
 1. **Environment:** clear the setup script, or pin an earlier commit. New sessions follow; running ones keep their copy.
 2. **Account plugin:** remove it at **Customize > Plugins**.
 3. **Repository:** revert the commits. They only add files, apart from one line or entry in each shared index.
+
+## Adopting bounded tasks
+
+Read the [task checkpoint recipe](../core/cloud/task-checkpoint.md#optional-bounded-offline-work).
+Claude Code can follow the exported task-checkpoint skill. Codex can follow the same file from
+the plugin's AGENTS.md. For MoltFire, explicitly provide the recipe and a trusted Node 18+
+checkout and call `node engine/cloud/runtime/ledger.cjs` in place of the plugin command.
+No adapter activation, hook loading or live client behavior is assumed. Leave existing claims
+unchanged. Opt in on the next new task, keeping all existing approval and verification gates.
+Never reset an unfinished budget by claiming another ID.
+
+The Practical Systems offline company loop maps its trigger to the task ID, frozen request to
+the claim, cycle history to notes, builder run to the chained attempt and candidate digest,
+and review to the bound evidence and verdict. Use `node engine/tests/reg-cloud.cjs` section 7
+for the synthetic repair and resume example. Its reviewer is a function in the test process.
+A real independent review requires a separate trusted actor to check the exact bytes, original
+inputs and exit results. A local writer can rewrite history and recalculate hashes. Retain the
+last trusted checkpoint externally to detect rollback. The ledger serializes receipt writes
+only. Run a single owner and reconcile interrupted work before resuming.
