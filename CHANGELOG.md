@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The task ledger refuses overlapping claims and placeholder evidence
+
+- `ledger.cjs claim` refuses a scope that overlaps another owner's live task. Before, only the same task id
+  was refused, so two agents could both hold `src`. Closed bounded tasks release their scope.
+- `done --evidence` and `note --readback` refuse placeholders such as `tbd`, `n/a` or `done`.
+- The cloud export is 0.2.1. Print its setup script again after an update.
+
 ### Optional bounded cloud checkpoints
 
 - Cloud export 0.2.0 adds offline plans and replayable review receipts to the task ledger.

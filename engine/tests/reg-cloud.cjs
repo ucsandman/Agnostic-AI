@@ -392,6 +392,35 @@ test('another owner cannot claim, write, close or cancel it', () => {
   no(/owned by me/, 'done', 't1', '--owner', 'you', '--evidence', 'x');
   no(/owned by me/, 'cancel', 't1', '--owner', 'you', '--text', 'x');
 });
+test('a live scope held by another owner cannot be claimed under a new id', () => {
+  const { ok, no, dir, env } = ledger();
+  const claim = (id, owner, scope, where = dir) => ['claim', id, '--owner', owner, '--repo', where, '--scope', scope];
+  for (const [scope, where] of [['src'], ['src/a.js'], ['.'], ['other,src/new'], ['a.js', path.join(dir, 'src')]]) no(/overlaps t1, held by me/, ...claim('t2', 'you', scope, where));
+  assert.ok(!fs.existsSync(path.join(env.AGNOSTIC_TASK_DIR, 't2.json')), 'a refused claim leaves no task behind');
+  ok(...claim('t2', 'you', 'other,src-two')); ok(...claim('t3', 'me', 'src'));
+  ok(...claim('t4', 'you', 'src', repo(tmp('repo'), { 'src/a.js': '' })));
+  for (const id of ['t1', 't3']) ok('cancel', id, '--owner', 'me', '--text', 'handing over');
+  ok(...claim('t5', 'you', 'src'));
+});
+test('a claim is refused when another task cannot be read', () => {
+  const { no, dir, env } = ledger(); fs.writeFileSync(path.join(env.AGNOSTIC_TASK_DIR, 'bad.json'), '{');
+  no(/cannot compare scope with bad/, 'claim', 't2', '--owner', 'you', '--repo', dir, '--scope', 'other');
+  assert.ok(!fs.existsSync(path.join(env.AGNOSTIC_TASK_DIR, 't2.json')));
+});
+test('a closed bounded task does not hold its scope forever', () => {
+  const { ok, no, claim, write, receipt, show } = bounded({ maxAttempts: 1 }); ok('cancel', 't1', '--owner', 'me', '--text', 'x'); ok(...claim);
+  const next = ['claim', 'next', '--owner', 'you', '--repo', show().repo, '--scope', 'src'];
+  no(/overlaps sum/, ...next);
+  ok(...write(receipt(9, 'reject'))); ok(...next);
+});
+test('placeholder evidence proves nothing', () => {
+  const { ok, no } = ledger(); const done = (e) => ['done', 't1', '--owner', 'me', '--evidence', e];
+  for (const e of ['tbd', 'TBD.', ' [todo] ', 'n/a', 'not run', 'Done!', '...', '-']) no(/--evidence is a placeholder/, ...done(e));
+  ok('note', 't1', '--owner', 'me', '--status', 'unknown', '--text', 'push timed out');
+  no(/--readback is a placeholder/, 'note', 't1', '--owner', 'me', '--status', 'in_progress', '--readback', 'pending');
+  ok('note', 't1', '--owner', 'me', '--status', 'in_progress', '--readback', 'ls-remote shows the commit');
+  ok(...done('npm test exit 0, none pending'));
+});
 test('a cancelled task keeps its checkpoint and takes no more writes', () => {
   const { ok, no, dir } = ledger();
   ok('note', 't1', '--owner', 'me', '--status', 'in_progress', '--text', 'half way');
