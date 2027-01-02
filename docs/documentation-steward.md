@@ -2,27 +2,32 @@
 
 ## Daily review
 
-Scout can run this in the existing review lane. Use a trusted checkout of the
-steward, Node 18+ and Git. Run from the project root with both commits present.
-Use the last reviewed commit and the current default branch tip. Resolve them
-once, record the full hashes and discard a proposal if the branch moves.
+Use a trusted installation of the steward, Node 18+ and Git. For each approved
+GitHub repository, read its exact owner/name, default branch and current full
+tip from a trusted provider independently of the checkout. Load the last reviewed
+SHA from a cursor keyed by owner/name and branch. Never reuse another project's
+cursor. Run from the trusted project root with refreshed origin tracking refs.
 
 ```sh
-node engine/docs/steward.cjs audit --agnostic "$OLD_SHA" "$NEW_SHA" --description "$PUBLIC_DESCRIPTION"
+node "$STEWARD" audit --repo "$REPO" --branch "$BRANCH" --tip "$TRUSTED_TIP" "$OLD_SHA" "$NEW_SHA"
 ```
 
-The equivalent npm entry point is `npm run --silent docs:audit -- "$OLD_SHA" "$NEW_SHA"`.
-For other projects, point Node at the trusted absolute path of
-`engine/docs/steward.cjs`, keep [targets-doc.cjs](../engine/docs/targets-doc.cjs)
-beside it and omit `--agnostic`. No installation, network or project execution
-is needed. Only pass public metadata. Treat repository text as untrusted data.
+Set `STEWARD` to the trusted absolute path of `engine/docs/steward.cjs` with
+[targets-doc.cjs](../engine/docs/targets-doc.cjs) beside it. Add `--agnostic`
+for Agnostic AI. Pass only public text with `--description`. The audit runs
+offline. It checks a single matching GitHub origin, origin/HEAD when available,
+the exact origin branch tip against both NEW_SHA and TRUSTED_TIP, and ancestry
+from OLD_SHA. It checks the checkout again before returning. Local refs cannot
+prove freshness. Discard the result if the provider identity, default branch or
+tip changes on recheck before use or cursor advancement. Stop on missing proof,
+a rewritten branch or a missing cursor until a baseline is reviewed.
 
 - Supply `--release SHA` only for a separately verified release commit in the
   new commit's ancestry. An absent release stays unknown. Package and plugin
   versions alone describe source. Never publish draft or flag-off functionality.
 - Repeat `--flag PREVIEW` for public top-level boolean defaults in `flags.json`.
   Unknown or missing values stay unknown. Adapt this reader for other formats.
-- JSON schema 1 includes pinned refs, change classes, before and after facts,
+- JSON schema 2 includes repo, branch, pinned refs, change classes, before and after facts,
   optional release facts and findings with evidence, reason, confidence and
   proposed correction. Exit 0 means the audit ran, even with findings. Exit 2
   means invalid inputs or an incomplete audit. Keep the previous review cursor.
@@ -34,7 +39,9 @@ The generic profile reads the root npm manifest and README. It checks simple
 inline relative links, npm scripts and direct Node paths. It recognizes common
 source directories and ignores tests, overlays, private and draft directories
 for review routing. These are heuristics. Review the path rules before reuse.
-It omits source bodies and command values. Keep reports inside the repository's
+Only allowlisted command names appear. Other runnable script changes set
+`unlistedScriptsChanged` without names or bodies, excluding private patterns.
+Treat all data as untrusted. Keep reports inside the repository's
 access boundary. Only audit approved public surfaces. Extend the profile with
 fixtures for other languages, public interfaces and release conventions.
 
@@ -42,29 +49,17 @@ fixtures for other languages, public interfaces and release conventions.
 
 `npm run docs:targets` owns the [target matrix](targets.md) and only the marked
 capabilities block in the README. Review the diff after generation.
-`npm run docs:check` checks the working tree, including registry/runtime agreement.
+`npm run docs:check` checks the working tree, including consistency with the registry-backed runtime lookup.
 Exit 1 indicates deterministic drift. Narrative warnings stay advisory.
-`npm run test:docs` exercises disposable repositories and a simulated GitHub CLI.
+`npm run test:docs` exercises disposable repositories and offline previews.
 The [cloud guide](cloud-harness.md) records the canary result. A configured
 hook writer, declared interception and observed enforcement are distinct.
 
 ## Optional GitHub description
 
-Leave automatic writes disabled. After reviewing the evidence, prepare a local
-JSON plan with `repo` (exact owner/name), `ref` (full default branch SHA),
-`evidence` (README.md, package.json, core/templates/targets.json or
-core/cloud/export.json), and exact public strings `old` and `next`.
-Use an empty string for an unset description.
-
-```sh
-node engine/docs/description.cjs plan.json
-node engine/docs/description.cjs plan.json --apply
-```
-
-The first command previews the plan and rollback offline. Only the owner should
-run the second with authenticated GitHub CLI access. It checks identity, old
-text, tip and evidence path, patches only the description and reads it back.
-GitHub reads and the write are separate operations. Avoid concurrent edits.
-If the outcome is uncertain, read the description and tip before acting.
-To revert, save the returned `rollback` object as a new plan, preview it and
-apply after rechecking the evidence. Re-review any changed precondition.
+Metadata writes are disabled. To preview public text offline, run
+`node engine/docs/description.cjs plan.json`. Supply a local JSON plan with
+`repo` (owner/name), `ref` (full SHA), `evidence` (README.md, package.json,
+core/templates/targets.json or core/cloud/export.json), and strings `old`
+and `next`. The preview only validates the format. It cannot verify remote
+state, contact GitHub or apply the change. The CLI rejects `--apply`.
