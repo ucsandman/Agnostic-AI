@@ -14,6 +14,8 @@ function repo(t) {
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '-q');
+  git('remote', 'add', 'origin', 'https://github.com/example/demo.git');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   git('config', 'core.autocrlf', 'false');
   git('config', 'user.email', 'test@example.invalid');
   git('config', 'user.name', 'Fixture');
@@ -25,7 +27,9 @@ function repo(t) {
   function commit() {
     git('add', '.');
     git('commit', '-qm', 'fixture');
-    return git('rev-parse', 'HEAD');
+    const tip = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', tip);
+    return tip;
   }
   function run(...args) {
     const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
@@ -36,11 +40,12 @@ function repo(t) {
   write('README.md', 'Run npm run build');
   write('package.json', { version: '1.0.0', scripts: { build: 'echo DO_NOT_OUTPUT' } });
   const from = commit();
-  return { cwd, from, write, commit, run, git, audit: (to, ...args) => run(cli, 'audit', from, to, ...args) };
+  const compare = (base, to, ...args) => run(cli, 'audit', '--repo', 'example/demo', '--branch', 'main', '--tip', to, base, to, ...args);
+  return { cwd, from, write, commit, run, git, compare, audit: (to, ...args) => compare(from, to, ...args) };
 }
 
 test('immutable inputs, no-op, private and draft exclusions, code review and stale commands', t => {
-  const { from, audit, write, commit, run } = repo(t);
+  const { from, audit, write, commit, run, compare } = repo(t);
   const clean = audit(from);
   assert.equal(clean.material, false);
   assert.deepEqual(clean.findings, []);
@@ -55,14 +60,15 @@ test('immutable inputs, no-op, private and draft exclusions, code review and sta
   write('README.md', 'npm run gone\n[broken](gone.md)\nnode gone.js');
   const stale = commit();
   assert.equal(run(cli, 'check').status, 1);
-  const report = run(cli, 'audit', code, stale);
+  const report = compare(code, stale);
   assert.equal(report.prompt, undefined);
   assert.deepEqual(report.findings.map(x => x.line), [1, 2, 3]);
   write('README.md', 'npm run build');
   const fixed = commit();
   assert.deepEqual(audit(fixed).findings, []);
-  assert.deepEqual(audit(from), clean);
-  assert.deepEqual(run(cli, 'audit', code, stale), report);
+  assert.equal(audit(from).status, 2);
+  assert.equal(compare(code, stale).status, 2);
+  assert.deepEqual(compare(fixed, fixed).findings, []);
 });
 
 test('changed command implementation is visible without exposing values or private commands', t => {
@@ -89,7 +95,7 @@ test('source, opt-in default and owner-specified release stay distinct', t => {
 });
 
 test('capability writer preserves prose, rejects duplicate markers and catches drift', t => {
-  const { write, commit, run } = repo(t);
+  const { write, commit, compare } = repo(t);
   const targets = [require('../../core/templates/targets.json').targets.find(t => t.id === 'cursor')];
   const prose = 'My prose\n<!-- capabilities:start -->\n<!-- capabilities:end -->\nFooter';
   const doc = capabilities(prose, targets);
@@ -102,56 +108,117 @@ test('capability writer preserves prose, rejects duplicate markers and catches d
   write("engine/hooks/post-edit-diagnostics.cjs", "if (process.env.POST_EDIT_DIAG_OFF === '1') process.exit(0);");
   write('docs/targets.md', render(targets));
   write('docs/cloud-harness.md', '`0.1.1`');
-  write('core/cloud/export.json', { version: '0.1.1' });
+  write('core/cloud/export.json', { version: '0.1.1', roles: {} });
   write('plugins/agnostic-harness/.claude-plugin/plugin.json', { version: '0.1.1' });
   const base = commit();
-  const audit = to => run(cli, 'audit', '--agnostic', base, to);
-  assert.deepEqual(audit(base).findings, []);
+  const audit = to => compare(base, to, '--agnostic');
+  const clean = audit(base);
+  assert.deepEqual(clean.findings, []);
+  assert.equal(clean.facts.find(f => f.file === 'core/cloud/export.json').roles, 0);
+  write('core/cloud/export.json', {});
+  const unknown = audit(commit());
+  const bundle = unknown.facts.find(f => f.file === 'core/cloud/export.json');
+  assert.equal(bundle.roles, null);
+  assert.equal(bundle.sourceVersion, null);
+  assert.deepEqual(unknown.findings.map(f => f.reason), ['unknown role inventory', 'unknown source version']);
+  assert.ok(unknown.findings.every(f => !f.proposal.includes('null')));
+  write('core/cloud/export.json', { version: '0.1.1', roles: {} });
   targets[0].supports.toolInterception = true;
   delete targets[0].hooksConfigFile;
   write('core/templates/targets.json', { targets });
   write('README.md', doc + '\nClients work identically. Cloud enforces guards.');
-  const report = run(cli, 'audit', '--agnostic', base, commit(), '--description', '20 targets');
+  const report = compare(base, commit(), '--agnostic', '--description', '20 targets');
   assert.deepEqual(report.findings.map(x => x.reason), ['missing hook writer', 'stale matrix',
     'stale capabilities', 'possible universal capability claim', 'unverified cloud enforcement', 'inventory mismatch']);
 });
 
-test('description plan defaults offline, checks branch, isolates PATCH, verifies and reverses', t => {
+test('repository identity, default branch and independently supplied tip must agree', t => {
+  const { from, audit, run, git } = repo(t);
+  const report = audit(from);
+  assert.deepEqual([report.schema, report.repo, report.branch, report.to], [2, 'example/demo', 'main', from]);
+  assert.equal(run(cli, 'audit', from, from).status, 2);
+  const check = (branch, tip) => run(cli, 'audit', '--repo', 'example/demo', '--branch', branch, '--tip', tip, from, from);
+  assert.equal(check('main', '1'.repeat(40)).status, 2);
+  assert.equal(audit(from, '--repo', 'example/demo').status, 2);
+  git('update-ref', 'refs/remotes/origin/side', from);
+  assert.equal(check('side', from).status, 2);
+  assert.equal(check('main~0', from).status, 2);
+  for (const url of ['https://github.com/other/demo.git', 'https://github.com.example.org/example/demo',
+    'https://DO_NOT_OUTPUT@github.com/example/demo', 'git@github.com:example/demo-fork.git']) {
+    git('remote', 'set-url', 'origin', url);
+    assert.equal(audit(from).status, 2);
+  }
+  git('remote', 'set-url', 'origin', 'git@github.com:example/demo.git');
+  assert.deepEqual(audit(from), report);
+  git('remote', 'set-url', '--add', 'origin', 'https://github.com/other/demo.git');
+  assert.equal(audit(from).status, 2);
+});
+
+test('divergent cursor and release are rejected, unchanged tip still reports stale scripts', t => {
+  const { from, write, commit, git, compare } = repo(t);
+  write('README.md', 'side');
+  const side = commit();
+  git('checkout', '-qb', 'other', from);
+  write('README.md', 'npm run build\nnpm test\nnpm run missing\nnpm run custom\nDO_NOT_OUTPUT');
+  write('package.json', { version: '0.0.0', scripts: {
+    build: '  ', test: 1, custom: 'echo DO_NOT_OUTPUT', 'auth:DO_NOT_OUTPUT': 'echo private'
+  } });
+  const tip = commit();
+  assert.equal(compare(side, tip).status, 2);
+  assert.equal(compare(from, tip, '--release', side).status, 2);
+  const result = compare(tip, tip, '--flag', 'PREVIEW');
+  assert.equal(result.material, false);
+  assert.equal(result.prompt, undefined);
+  assert.equal(result.facts[0].sourceVersion, '0.0.0');
+  assert.equal(result.facts[1].defaultEnabled, null);
+  assert.equal(result.release, null);
+  assert.deepEqual(result.findings.map(f => f.line), [1, 2, 3]);
+  assert.deepEqual(compare(from, tip).commands.map(c => c.name), ['build']);
+  write('.git/info/grafts', tip + ' ' + side + '\n');
+  assert.equal(compare(side, tip).status, 2);
+});
+
+test('moving the tracking ref while reading data discards the report', t => {
+  const { from, write, commit, run } = repo(t);
+  write('README.md', 'new');
+  const tip = commit();
+  write('move.cjs', `
+    const cp = require('node:child_process');
+    const exec = cp.execFileSync;
+    cp.execFileSync = (cmd, args, opts) => {
+      if (args.includes('diff')) exec('git', ['update-ref', 'refs/remotes/origin/main', '${from}']);
+      return exec(cmd, args, opts);
+    };`);
+  const result = run('--require', './move.cjs', cli, 'audit', '--repo', 'example/demo',
+    '--branch', 'main', '--tip', tip, from, tip);
+  assert.equal(result.status, 2);
+  assert.equal(result.facts, undefined);
+});
+
+test('description preview cannot invoke GitHub through flags or plan configuration', t => {
   const { cwd, from, write, run } = repo(t);
-  const plan = { repo: 'example/demo', ref: from, evidence: 'README.md', old: 'Old', next: 'New' };
-  write('plan.json', plan);
+  write('plan.json', { repo: 'example/demo', ref: from, evidence: 'README.md', old: 'Old', next: 'New', apply: true });
   write('fake.cjs', `
-    const fs = require('fs');
-    const state = require('./state.json');
-    require('child_process').execFileSync = (cmd, args) => {
-      const [api, host, github, path, ...rest] = args;
-      if (cmd !== 'gh' || api !== 'api' || host !== '--hostname' || github !== 'github.com') throw Error();
-      fs.appendFileSync('calls', JSON.stringify(args)+'\\n');
-      if (path.endsWith('/commits/master')) return JSON.stringify({sha: state.sha});
-      if (path.includes('/contents/')) return JSON.stringify({path:'README.md'});
-      if (path !== 'repos/example/demo') throw Error();
-      if (rest.length && !state.ignore) state.description = rest[3].slice(12);
-      return JSON.stringify({full_name:'example/demo', ...state, default_branch:'master'});
+    require('node:child_process').execFileSync = () => {
+      require('node:fs').writeFileSync('calls', 'called');
+      throw Error();
     };`);
   const invoke = (...args) => run('--require', './fake.cjs', metadata, 'plan.json', ...args);
-  const state = { sha: from, description: 'Old' };
-  write('state.json', state);
   assert.equal(invoke().status, 'dry-run');
-  const calls = path.join(cwd, 'calls');
-  assert.ok(!fs.existsSync(calls));
-  write('state.json', { ...state, sha: 'b'.repeat(40) });
   assert.equal(invoke('--apply').status, 2);
-  write('state.json', { ...state, description: 'Concurrent' });
-  assert.equal(invoke('--apply').status, 2);
-  write('state.json', state);
-  const result = invoke('--apply');
-  assert.equal(result.readback, 'New');
-  const patches = fs.readFileSync(calls, 'utf8').trim().split('\n').map(row => JSON.parse(row)).filter(args => args.includes('PATCH'));
-  assert.deepEqual(patches, [['api', '--hostname', 'github.com', 'repos/example/demo',
-    '--method', 'PATCH', '--raw-field', 'description=New']]);
-  write('state.json', { ...state, ignore: true });
-  assert.match(invoke('--apply').error, /uncertain/);
-  write('state.json', { ...state, description: 'New' });
-  write('plan.json', result.rollback);
-  assert.equal(invoke('--apply').readback, 'Old');
+  assert.equal(invoke('--config', 'plan.json').status, 2);
+  assert.ok(!fs.existsSync(path.join(cwd, 'calls')));
+});
+
+test('unlisted scripts prompt for review without exposing their names, private scripts stay excluded', t => {
+  const { audit, write, commit } = repo(t);
+  const scripts = { build: 'echo DO_NOT_OUTPUT', 'private:DO_NOT_OUTPUT': 'local' };
+  write('package.json', { version: '1.0.0', scripts });
+  assert.equal(audit(commit()).material, false);
+  scripts['auth:DO_NOT_OUTPUT'] = 'echo DO_NOT_OUTPUT';
+  write('package.json', { version: '1.0.0', scripts });
+  const changed = audit(commit());
+  assert.equal(changed.unlistedScriptsChanged, true);
+  assert.deepEqual(changed.commands, []);
+  assert.ok(changed.material && changed.prompt);
 });

@@ -280,7 +280,7 @@ same ladder produced most of the rules in `core/rules/global-rules.md`.
 | Rules (`CLAUDE.md`, imports inlined) | ✓ | `AGENTS.md` | `GEMINI.md` | `rules/*.mdc` | each client's rules file |
 | Identity (`SOUL.md`) | ✓ | inlined | inlined | inlined | inlined or traits file |
 | Hooks (`settings.json`) | ✓ | `config.toml`, pre-trusted | `settings.json` via shim | `hooks.json` via shim | where the client has hooks |
-| Skills (`skills/*/SKILL.md`) | ✓ | linked | linked | linked | linked |
+| Skills (`skills/*/SKILL.md`) | ✓ | linked | linked | linked | where supported |
 | Subagents (`agents/*.md`) | ✓ | `agents/*.toml`, model ladder mapped | – | `agents/*.md` | where supported |
 | Slash commands (`commands/*.md`) | ✓ | `prompts/*.md` | `commands/*.toml` | `commands/*.md` | where supported |
 | MCP servers (`.claude.json`) | ✓ | `[mcp_servers]` | `mcpServers` | `mcp.json` | where supported |
